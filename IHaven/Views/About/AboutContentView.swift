@@ -11,7 +11,7 @@ import SwiftUI
 struct AboutContentView: View {
     var body: some View {
         VStack(alignment: .center, spacing: 5) {
-            Image("MenuBarIcon").resizable().scaledToFit().frame(height: 60)
+            Image("AppImage").resizable().scaledToFit().frame(height: 60)
             Text("IHaven").font(.headline).fontWeight(.regular)
             Text("Version 0.0.1(beta)")
                 .fontWeight(.ultraLight).font(.system(size: 12))
