@@ -5,8 +5,9 @@ import SwiftUI
 /// 位置固定在色板条之后、PROPERTIES 之前：与 macOS 检视器顶部放动作组一致，
 /// 且不会随属性行数（上传者有无 → 6/7 行）变化而上下跳动。
 ///
-/// 不做「分配到显示器…」/「编辑为动态…」：代码里根本没有实现（`BrowseViewModel.setAsWallpaper`
-/// 写死主屏），置灰占位会变成用户反复点击找原因的死按钮。屏保按钮同理（PRD Out-of-Scope）。
+/// 不做「分配到显示器…」：目标屏在设置 · 壁纸里统一选（`WallpaperTarget.resolveScreen()` 读的就是它），
+/// 这里再放一个只会形成两处口径。不做「编辑为动态…」：那是动态壁纸页签的独立工作流，不是详情页的下一步。
+/// 屏保按钮同理（PRD Out-of-Scope）。
 struct DetailActions: View {
     @Bindable var state: DetailViewState
     var onMessage: (String) -> Void
@@ -111,10 +112,9 @@ struct DetailActions: View {
     }
 
     private func applyWallpaper() async {
-        // 成功走 toast（复用「已设为壁纸」）；失败留在内联错误区，不弹 toast。
-        if let message = await state.setWallpaper() {
-            _ = message
-        } else {
+        // 失败文案已由 setWallpaper() 写进 state.actionError（上方内联错误区渲染），返回值只用来判成功；
+        // 再取一次文案是死代码，留着反而让人误以为两处口径可以各自漂移。
+        if await state.setWallpaper() == nil {
             onMessage(String(localized: "已设为壁纸"))
         }
     }

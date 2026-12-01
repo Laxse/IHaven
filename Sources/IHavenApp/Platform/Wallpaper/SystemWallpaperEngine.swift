@@ -32,11 +32,6 @@ final class SystemWallpaperEngine: WallpaperEngine {
         try NSWorkspace.shared.setDesktopImageURL(fileURL, for: target, options: options)
     }
 
-    func currentWallpaperURL(for screen: NSScreen?) -> URL? {
-        if let screen { return NSWorkspace.shared.desktopImageURL(for: screen) }
-        return NSScreen.main.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
-    }
-
     private static func options(for mode: WallpaperFillMode, fillColor: NSColor?) -> [NSWorkspace.DesktopImageOptionKey: Any] {
         // 系统仅支持等比缩放 + 是否裁切；Stretch（scaleAxesIndependently）忽略 AllowClipping 且会失真，故不提供。
         let scaling = NSNumber(value: NSImageScaling.scaleProportionallyUpOrDown.rawValue)

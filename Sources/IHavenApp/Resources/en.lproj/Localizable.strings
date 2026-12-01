@@ -434,3 +434,15 @@
 "Key 存于 ~/.ihaven/ai-key-%@（仅本机，不进日志）。" = "Stored at ~/.ihaven/ai-key-%@ (local only, never logged).";
 "换厂商和 Key 在设置 ▸ AI" = "Switch vendor and keys in Settings ▸ AI";
 "尚未配置 %@ 的 Key，请在设置 ▸ AI 中填写后再生成。" = "No key for %@ yet — add one in Settings ▸ AI before generating.";
+"欢迎使用 IHaven" = "Welcome to IHaven";
+"先花一分钟接上壁纸来源，之后所有图片都能离线设成桌面。" = "Connect a wallpaper source in one minute — every image can then be set offline.";
+"wallhaven 是什么" = "What is wallhaven";
+"一个免费的高清壁纸社区。IHaven 用它作为网络壁纸的来源；不接也能用本地图片。" = "A free HD wallpaper community. IHaven uses it as the online source; you can still use local images without it.";
+"去哪里申请 Key" = "Where to get a key";
+"在 wallhaven.cc 注册账号，打开下面的链接，在 API Key 一栏复制你自己的 Key。" = "Sign up at wallhaven.cc, open the link below, and copy your key from the API Key section.";
+"Key 存在哪里" = "Where the key is stored";
+"只写进本机 ~/.ihaven/apikey 文件（权限 0600），不上传、不进日志，也不随应用备份一起走。" = "Only in ~/.ihaven/apikey on this Mac (mode 0600) — never uploaded, never logged, never included in backups.";
+"打开 wallhaven 的 Key 设置页" = "Open wallhaven key settings";
+"隐私承诺：Key 只用于向 wallhaven 请求壁纸，IHaven 不会把它发到任何其它服务器。" = "Privacy promise: your key is used only to fetch wallpapers from wallhaven and is never sent to any other server.";
+"暂不配置，先用本地图片" = "Skip for now, use local images";
+"去设置 Key" = "Set up a key";

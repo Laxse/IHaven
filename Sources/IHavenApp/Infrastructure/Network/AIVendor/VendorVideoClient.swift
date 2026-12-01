@@ -62,22 +62,47 @@ struct VendorVideoClient: AIVideoGenerating {
 
     // MARK: - 底图
 
-    /// 源图 → ≤1024 长边 JPEG Data。
+    /// 源图 → 短边 ≥300、长边 ≤1024 的 JPEG Data。
     ///
-    /// 两个必须做的理由：模型可靠吃 JPEG（原图可能是 4K / HEIC，直接 base64 会是数 MB，
-    /// 甚至被模型拒收）；以及 `kCGImageSourceCreateThumbnailWithTransform: true` ——
-    /// 少了它带 EXIF 方向的图会差 90°（本项目踩过，表现为「生成的视频里画面是躺着的」）。
+    /// 三个必须做的理由：
+    /// 1. 模型可靠吃 JPEG（原图可能是 4K / HEIC，直接 base64 会是数 MB，甚至被模型拒收）；
+    /// 2. `kCGImageSourceCreateThumbnailWithTransform: true` —— 少了它带 EXIF 方向的图会差 90°
+    ///    （本项目踩过，表现为「生成的视频里画面是躺着的」）；
+    /// 3. **短边 ≥300** —— 火山方舟 Seedance 实测短边 <300 直接 400
+    ///    `expected the height to be at least 300px`。ImageIO 的 thumbnail `MaxPixelSize` **只缩不放**，
+    ///    从时间线里挑的小图会撞这个坑，必须按比例放大后再编码。
     private static func jpegForAPI(_ url: URL) throws -> Data {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetCount(src) > 0 else { throw AIVideoError.decode("无法读取源图") }
-        let options: [CFString: Any] = [
+        // 第一步只做「校正方向」：maxPixelSize 给足 4096，避免在这里先被缩小，后续放大糊掉。
+        let decode: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1024,
+            kCGImageSourceThumbnailMaxPixelSize: 4096,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else {
+        guard let oriented = CGImageSourceCreateThumbnailAtIndex(src, 0, decode as CFDictionary) else {
             throw AIVideoError.decode("无法解码源图")
         }
+        let w = oriented.width, h = oriented.height
+        let shortSide = CGFloat(min(w, h)), longSide = CGFloat(max(w, h))
+        // 短边不够 → 放大到 300（壁纸比例正常，长边不会因此超过各家 API 上限）；
+        // 否则只缩不放：长边 >1024 时压到 1024，本就小的图保持原尺寸。
+        let scale = shortSide < 300 ? 300 / shortSide : min(1, 1024 / longSide)
+        let width = max(1, Int((CGFloat(w) * scale).rounded()))
+        let height = max(1, Int((CGFloat(h) * scale).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw AIVideoError.decode("无法创建绘图上下文")
+        }
+        // 先铺白底：透明 PNG 放大后不会被填成黑块。
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.interpolationQuality = .high
+        context.draw(oriented, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let image = context.makeImage() else { throw AIVideoError.decode("缩放失败") }
+
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(
             data, UTType.jpeg.identifier as CFString, 1, nil) else { throw AIVideoError.decode("编码失败") }

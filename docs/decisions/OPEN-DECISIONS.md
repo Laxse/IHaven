@@ -172,5 +172,6 @@
 账户余额为 0 时返回 `HTTP 429 code:1102`。请求体形状仍未验（余额为 0 的账户在校验请求体前被挡）。
 
 **仍未真机触碰**：Google Veo / MiniMax / Vidu / 阿里百炼四家。
-**已知未修的小坑**：方舟要求底图短边 ≥ 300px（`400 InvalidParameter — expected the height to be
-at least 300px`）；`jpegForAPI` 目前只缩不放，源图过小时会被拒。
+**方舟短边限制已修（2026-12-01）**：`jpegForAPI` 原先只缩不放，源图短边 <300px 会被方舟以
+`400 InvalidParameter — expected the height to be at least 300px` 拒绝。现改为按比例放大到短边 300
+再编码（保留 EXIF 方向校正、长边 ≤1024、透明图铺白底），该坑不再是已知限制。

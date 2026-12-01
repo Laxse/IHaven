@@ -8,6 +8,8 @@ enum UserPreferenceKey {
     static let language = "ihaven.language"
     /// 是否允许成人内容（NSFW）。默认关闭（false）—— 见 ADR-012。
     static let nsfwAllowed = "ihaven.nsfwAllowed"
+    /// 首次启动引导是否已展示（PRD §七「空状态」）。一次性标记，两条出口都写。
+    static let onboardingShown = "ihaven.onboardingShown"
 
     // MARK: - 壁纸铺法（PRD F2 剩余部分）
 

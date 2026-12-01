@@ -14,6 +14,4 @@ public enum WallpaperFillMode: Int, Sendable, CaseIterable {
 public protocol WallpaperEngine: Sendable {
     /// 设置静态壁纸。`for: nil` 表示主屏。`fileURL` 必须为本地文件（NSWorkspace 不接受远程 URL）。
     func setWallpaper(fileURL: URL, for screen: NSScreen?, mode: WallpaperFillMode, fillColor: NSColor?) throws
-    /// 反查当前壁纸（用于兼容系统设置展示）。
-    func currentWallpaperURL(for screen: NSScreen?) -> URL?
 }

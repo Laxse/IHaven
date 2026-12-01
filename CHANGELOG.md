@@ -106,7 +106,6 @@ Fixes users actually hit, in rough order of how much they hurt:
 - Only Volcano Seedance (Volcano Ark) has been verified end to end with a real key. Google Veo,
   MiniMax, Vidu and Alibaba Wan have never been exercised against a live key, and Kling's request
   body is unverified
-- Volcano Ark rejects a source image whose short side is under 300 px
 - Per-screen wallpapers need "Displays have separate Spaces" enabled in System Settings ▸ Desktop &
   Dock. Changing that setting requires logging out and back in
 - The build is ad-hoc signed (no Developer ID), so macOS will ask you to right-click and Open the

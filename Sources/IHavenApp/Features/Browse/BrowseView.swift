@@ -35,6 +35,9 @@ struct BrowseView: View {
     @State var crop: CropRequest?
     /// 详情页「加入相册」的落点：非 nil 即弹出相册选择器 sheet。
     @State private var albumTarget: Wallpaper?
+    /// 首次启动引导（PRD §七）。标记持久化：两条出口都写 `onboardingShown`，关过就不再弹。
+    @AppStorage(UserPreferenceKey.onboardingShown) private var onboardingShown = false
+    @State private var showOnboarding = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -52,7 +55,15 @@ struct BrowseView: View {
                                    : (nav == .albums ? viewModel.albums.count : viewModel.wallpapers.count))
         }
         .frame(minWidth: 880, minHeight: 600)
-        .task { await reloadForNav() }
+        .task {
+            await reloadForNav()
+            // [!] 判定条件是「没展示过 && 当前没有 wallhaven Key」，不是「第一次安装」：
+            // 老用户升级已有 Key，不该被向导拦一道。trim 掉空格，挡住「只敲了空格」的假 Key。
+            if !onboardingShown &&
+                keyStore.currentKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                showOnboarding = true
+            }
+        }
         .overlay(alignment: .bottom) { if let toast { browseToastView(toast) } }
         .alert(item: $pendingDelete) { item in
             // 三元表达式会推断成 String（走 Text(_:StringProtocol) 不本地化），须显式标注。
@@ -81,6 +92,15 @@ struct BrowseView: View {
         .sheet(item: $albumTarget) { wp in
             AlbumPickerSheet(viewModel: viewModel, wallpaper: wp, onMessage: { showToast($0) })
                 .appLocale()
+        }
+        // 首次启动引导挂最外层。onDismiss 统一落「已展示」标记（含用户按 Esc 关掉的情形），
+        // 两条按钮出口只负责导航：sheet 关闭动画期间底层已经换页，关完直接看到设置 / 导入页。
+        .sheet(isPresented: $showOnboarding, onDismiss: { onboardingShown = true }) {
+            OnboardingView(
+                onConfigure: { showOnboarding = false; openSettings(.apiKey) },
+                onSkip: { showOnboarding = false; select(.import) }
+            )
+            .appLocale()
         }
     }
 
