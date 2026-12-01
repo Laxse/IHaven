@@ -10,6 +10,8 @@ struct SettingsShortcutTab: View {
     @State private var trusted = GlobalHotkeyManager.isTrusted
     /// 只为让自检行随定时器重算；焦点状态是现读现算的。
     @State private var tick = 0
+    /// 自检行默认折叠：这是排查「打不了字」的内部诊断，不是给普通用户看的设置项。
+    @State private var showFocusDiagnostic = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: IHaven.Space.s5.rawValue) {
@@ -35,15 +37,32 @@ struct SettingsShortcutTab: View {
                     .font(IHaven.Font.system(.xs)).foregroundStyle(IHaven.Color.warn)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            focusLine
+            diagnosticToggle
+            if showFocusDiagnostic { focusLine }
         }
         .onAppear { trusted = GlobalHotkeyManager.isTrusted }
         // 用户去系统设置授权再切回 App：刷新授权状态显示。
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             trusted = GlobalHotkeyManager.isTrusted
         }
-        // 自检行要反映「此刻」的焦点，故 1 秒一查：用户正打不了字时打开这一页，一眼能看出断在哪一环。
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in tick += 1 }
+        // 自检行要反映「此刻」的焦点，故展开时 1 秒一查；折叠时不动 tick，省掉白转的定时刷新。
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if showFocusDiagnostic { tick += 1 }
+        }
+    }
+
+    /// 诊断入口默认折叠：普通用户不该在设置页看到 `NSApp.isActive` 这类内部状态。
+    /// 真遇到「打不了字」时点开即可自证断在哪一环。
+    private var diagnosticToggle: some View {
+        Button { showFocusDiagnostic.toggle() } label: {
+            HStack(spacing: IHaven.Space.s2.rawValue) {
+                Text("键盘焦点自检")
+                Image(systemName: showFocusDiagnostic ? "chevron.up" : "chevron.down")
+            }
+            .font(IHaven.Font.system(.xs))
+            .foregroundStyle(IHaven.Color.muted)
+        }
+        .buttonStyle(.plain)
     }
 
     /// 键盘焦点自检：把「按键到底有没有落到本 App 上」直接显示出来。
@@ -64,7 +83,6 @@ struct SettingsShortcutTab: View {
         }
         return HStack(spacing: IHaven.Space.s2.rawValue) {
             Circle().fill(appActive && hasKey ? IHaven.Color.success : IHaven.Color.warn).frame(width: 8, height: 8)
-            Text("键盘焦点自检").foregroundStyle(IHaven.Color.fg2)
             Text(state).foregroundStyle(IHaven.Color.meta)
         }
         .font(IHaven.Font.system(.xs))

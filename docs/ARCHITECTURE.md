@@ -1367,15 +1367,15 @@ baseDelay = 1s, maxDelay = 60s, maxRetries = 3（PRD §6 F7「最多 3 次」，
 
 | # | 项 | 等级 | 说明 | 验证时机 |
 | --- | --- | --- | --- | --- |
-| 1 | `xcode-select` 未指向 Xcode | **P0 阻塞** | `xcodebuild` 全部不可用，CI 门禁无法建立 | 立即，需用户执行 sudo |
-| 2 | App Sandbox 下桌面层窗口行为 | P0 | 未实测，可能需关闭沙盒 | Phase 1最小实验 |
-| 3 | Nuke 13.2.0 在 Xcode 27.0 兼容性 | P1 | Nuke 13.0.1 曾修Xcode 26 兼容问题，27.0 需验证 | Phase 1 首次集成 |
+| 1 | `xcode-select` 未指向 Xcode | 已解决 | `xcode-select -p` 现为 `/Applications/Xcode.app/Contents/Developer`（2026-12-01 核实），门禁与构建均正常 | — |
+| 2 | App Sandbox 下桌面层窗口行为 | 不适用 | 当前 ad-hoc 签名、仓库无任何 `.entitlements`，**未启用 App Sandbox**；JPEG 帧序列动态壁纸已实机运行。若将来启用沙盒须重验 | 启用沙盒时 |
+| 3 | Nuke 13.2.0 在 Xcode 27.0 兼容性 | 已验证（编译层） | `build-and-package.sh` 全量 release 构建通过；运行时管线配置见 ADR-017（显式 `DataCache` + `entryCostLimit`） | — |
 | 4 | 系统壁纸 plist 与 API 设置不一致 | P2 | 用户在系统设置看到的与实际不符 | V1 上线后观察 |
 | 5 | 小图放大模糊无法参数规避 | P2 | 系统不支持 `ProportionallyDown` | UI 层提示 |
-| 6 | 沙盒下 `setDesktopImageURL` 权限 | P1 | 需实测 | Phase 1 |
+| 6 | 沙盒下 `setDesktopImageURL` 权限 | 不适用 | 同 #2：未启用沙盒；`setDesktopImageURL` 已真机跑通（本地路径前置校验 + 色彩空间避险，见 `SystemWallpaperEngine`） | 启用沙盒时 |
 | 7 | WEBM 播放不支持 | 已决策 | 不集成 FFmpeg，明确不支持 | V2 |
-| 8 | 菜单栏面板与主窗口状态同步 | P1 | 双进程/双场景状态一致性 | Phase 2 |
-| 9 | F9 依赖 F8 导入管线 | P0 | F9 无法独立交付，两者须同批 | V2 排期时按 F8 -> F9 顺序 |
+| 8 | 菜单栏面板与主窗口状态同步 | P1 | 双场景共用单一 `@Observable`（ADR-004）；关窗后进程存活与面板输入尚未实机证实 | 真机补验 |
+| 9 | F9 依赖 F8 导入管线 | 已交付 | F8 导入与 F9 动态壁纸已同批实现（ADR-016 帧序列）；XPC 逐屏隔离属 V2 | — |
 
 ---
 
@@ -1383,29 +1383,20 @@ baseDelay = 1s, maxDelay = 60s, maxRetries = 3（PRD §6 F7「最多 3 次」，
 
 架构交付的完成定义不是「文档写完」，而是以下步骤可从头到尾跑通。
 
-**Step 0 — 环境门禁**
+**Step 0 — 环境门禁（当前已满足，2026-12-01 核实）**
 
-**本机 `xcode-select -p` 指向 `/Library/Developer/CommandLineTools`**，直接调用 `xcodebuild` / `xcrun` 会报错：
-```
-xcode-select: error: tool 'xcodebuild' requires Xcode, but active developer
-directory '/Library/Developer/CommandLineTools' is a command line tools instance
-```
-
-**根治命令（需 sudo，需用户执行）**：
+本机 `xcode-select -p` 已指向 `/Applications/Xcode.app/Contents/Developer`，`xcodebuild` / `xcrun`
+可直接调用；`api-gate.sh` 与 `build-and-package.sh` 均通过。验证命令：
 ```bash
-sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+xcode-select -p    # /Applications/Xcode.app/Contents/Developer
+xcrun --show-sdk-version
 ```
 
-**未根治前的临时方案：所有命令显式指定 `DEVELOPER_DIR`**（已实测有效）：
-```bash
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-
-# 验证
-"$DEVELOPER_DIR/usr/bin/xcodebuild" -version   # 期望：Xcode 27.0 / build 27A266a
-"$DEVELOPER_DIR/usr/bin/xcrun" --show-sdk-version # 期望：27.0
-```
-
-后续所有 `xcodebuild` / `xcrun` / `swiftc` 调用均需带此环境变量。
+> **历史故障（已根治，留作复现参考）**：早期指向 `/Library/Developer/CommandLineTools` 时，
+> 直接调用 `xcodebuild` / `xcrun` 会报
+> `xcode-select: error: tool 'xcodebuild' requires Xcode...`。根治命令是
+> `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer`；临时方案是给命令前缀
+> `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`。现在都不需要了。
 
 **Step 1 — API 核验门禁**
 
