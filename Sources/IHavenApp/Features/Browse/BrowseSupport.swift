@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// 瀑布流导航项之外的补充：裁剪 sheet 的请求（`.sheet(item:)` 需要 `Identifiable`）。
-///
-/// ⚠️ **只带 sourceURL，不带 aspect / screenLabel**：两者都从 `WallpaperTarget` 现读
-/// （`cropAspect()` / `cropScreenLabel()`）。存进请求里的话，用户在别的屏上改过目标屏、
-/// 或 sheet 呈现期间插拔了显示器，选框锁的就是过期比例。
+/// 裁剪 sheet 的请求（`.sheet(item:)` 需要 `Identifiable`）。⚠️ 只带 sourceURL，不带
+/// aspect / screenLabel：两者都从 `WallpaperTarget` 现读，否则目标屏变更或插拔显示器后
+/// 选框锁的是过期比例。
 struct CropRequest: Identifiable {
     /// 裁剪完成后要设壁纸的源：网络壁纸走数据库记录，本地导入项走库里的那一条。
     enum Kind { case wallpaper(Wallpaper), imported(ImportedWallpaper) }
@@ -103,7 +101,9 @@ func browseFilterButton(isPresented: Binding<Bool>,
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    // 关闭回调只收起 popover：筛选即时生效（FilterView 内 150ms 防抖已回到第 1 页重查），再 reload 会重复请求。
+    // 关闭回调只收起 popover：筛选即时生效，再 reload 会重复请求。
+    .accessibilityLabel("筛选")
+    .accessibilityHint("打开筛选面板")
     .popover(isPresented: isPresented, arrowEdge: .bottom) {
         // 面板内没有「完成」按钮（筛选即时生效），收起点外部或按 Esc 即可。
         FilterView(viewModel: viewModel, onOpenContentSettings: onOpenContentSettings)
@@ -124,6 +124,8 @@ func browseSearchField(text: Binding<String>, onSubmit: @escaping () -> Void) ->
     .frame(width: 280, height: 28)
     .background(IHaven.Color.surface, in: RoundedRectangle(cornerRadius: IHaven.Radius.sm.rawValue))
     .overlay(RoundedRectangle(cornerRadius: IHaven.Radius.sm.rawValue).stroke(IHaven.Color.border))
+    .accessibilityLabel("搜索壁纸")
+    .accessibilityHint("输入关键词后按回车搜索")
 }
 
 /// 状态栏（32px，chrome 底 + 顶部 1px hairline）。移出 BrowseView 只为守住 ADR-009 的 300 行上限。
@@ -166,18 +168,38 @@ func browseEmptyState(title: LocalizedStringKey, body: LocalizedStringKey, actio
         Text(body).font(IHaven.Font.system(.md)).foregroundStyle(IHaven.Color.muted)
             .multilineTextAlignment(.center).frame(maxWidth: 360)
         Button(action: onAction) { Text(action) }.buttonStyle(.borderedProminent)
+            .accessibilityLabel(action).accessibilityHint("点击继续")
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
 }
 
-/// 列表区除「已加载」以外的四种态。**整块抽出来**是因为 `BrowseView.swift` 已经顶到
-/// 300 行上限（`scripts/convention-gate.sh`），新增的 `.waiting` 分支没有落脚之处。
+/// 首屏骨架：3:2 宽高比预留 + 微光，直接复用 `ThumbnailImage(url: nil)` 的骨架实现
+/// （CLS=0、减弱动效时静态），避免两处各写一份 shimmer。
+@MainActor
+func browseSkeletonGrid() -> some View {
+    VStack(spacing: IHaven.Layout.masonryGap) {
+        ForEach(0..<4, id: \.self) { _ in
+            HStack(spacing: IHaven.Layout.masonryGap) {
+                ForEach(0..<4, id: \.self) { _ in
+                    ThumbnailImage(url: nil)
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(3.0 / 2.0, contentMode: .fill)
+                        .clipped()
+                }
+            }
+        }
+    }
+    .padding(IHaven.Space.s6.rawValue)
+    .accessibilityLabel("正在加载壁纸")
+}
+
+/// 列表区除「已加载」以外的四种态（整块抽出以守住 BrowseView 的 300 行上限）。
 @MainActor
 @ViewBuilder
 func browseLoadStateView(_ state: BrowseViewModel.LoadState) -> some View {
     switch state {
     case .idle, .loading:
-        ProgressView("加载中…").frame(maxWidth: .infinity, maxHeight: .infinity)
+        browseSkeletonGrid()
     case .waiting(let seconds):
         // 中性色而非 `danger`：等待限流恢复是**正常节流**，不是故障 —— 用警示色会让
         // 用户以为出问题了。这与「单图失败用中性色」是同一条原则（PRD §6 F1）。
@@ -216,12 +238,8 @@ func browseToastView(_ msg: String) -> some View {
 
 // MARK: - 瀑布流主区（从 BrowseView 整块搬来腾行数）
 
-/// 「发现 / 综合 / 动漫 / 人物」页签的瀑布流主区。
-///
-/// ⚠️ **为什么整块搬出 `BrowseView`**：裁剪接线要在那里加 1 个 `@State` + 1 个 `.sheet(item:)`
-/// + 3 个私有方法（约 40 行），而它已经 299/300（`scripts/convention-gate.sh`）。搬出这一块
-/// 是唯一不破 ADR-009 的落点 —— 本文件里 `browseEmptyState` / `browseLoadStateView` /
-/// `browseStatusBar` 都是同一套「顶层函数」先例。
+/// 「发现 / 综合 / 动漫 / 人物」页签的瀑布流主区。整块搬出 BrowseView 是为了守住 ADR-009
+/// 的 300 行上限；本文件里 `browseEmptyState` / `browseLoadStateView` 都是「顶层函数」先例。
 ///
 /// `Card` 走泛型而不是 `AnyView`：`MasonryView` 本身是 `MasonryView<Item, Content: View>`，
 /// 用 `some View` 包一层 `AnyView` 会让每个单元格多一次类型擦除，瀑布流是滚动热路径。
@@ -250,16 +268,15 @@ func browseSearchContent<Card: View>(viewModel: BrowseViewModel,
                     }
                     .padding(IHaven.Space.s6.rawValue)
 
-                    // 底部加载指示（纯展示）；真正的触底加载由 ScrollView 的 onScrollGeometryChange 负责。
-                    //
-                    // [!] **显示条件必须看 `hasMore`，不能只看 `page > 1`**：结果不足一页时
-                    // page 会被触底哨兵推到 2，指示条从此永久显示（用户实测的「一直转圈」）。
-                    // 翻到最后一页则给一句明确的「没有更多了」，别留一个转不出来的圈。
+                    // 仅在真正翻页加载时转圈；内容不足一屏滚不动但还有下一页时给可点击入口。
                     HStack(spacing: 6) {
                         Spacer(minLength: 0)
-                        if viewModel.hasMore {
+                        if viewModel.isLoadingMore {
                             ProgressView().controlSize(.small)
                             Text("加载更多…").font(IHaven.Font.system(.xs)).foregroundStyle(IHaven.Color.meta)
+                        } else if viewModel.hasMore {
+                            Button("加载更多…") { Task { await viewModel.nextPage() } }
+                                .buttonStyle(.plain).font(IHaven.Font.system(.xs)).foregroundStyle(IHaven.Color.meta)
                         } else if viewModel.query.page > 1 {
                             Text("没有更多了").font(IHaven.Font.system(.xs)).foregroundStyle(IHaven.Color.meta)
                         }

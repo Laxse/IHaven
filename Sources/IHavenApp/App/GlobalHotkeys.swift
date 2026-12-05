@@ -11,8 +11,9 @@ enum GlobalHotkeys {
     @MainActor
     static func install(viewModel: BrowseViewModel?, library: LocalLibraryViewModel?) {
         guard let viewModel, let library else { return }
-        GlobalHotkeyManager.shared.onShuffle = {
-            // 与菜单栏面板同一条优先级：结果集 → 收藏 → 本地导入。
+        // 与菜单栏面板同一条优先级：结果集 → 收藏 → 本地导入。
+        // 同一个闭包同时喂给全局热键与 App Intent，保证「换一张」只有一份实现。
+        let shuffle: () async -> String? = {
             if let wp = viewModel.randomShuffleCandidate() {
                 return await viewModel.setAsWallpaper(wp)
             }
@@ -21,6 +22,33 @@ enum GlobalHotkeys {
             }
             return String(localized: "没有可换的壁纸，先在主窗口浏览或搜索。")
         }
+        GlobalHotkeyManager.shared.onShuffle = shuffle
+        let randomFavorite: () async -> String? = {
+            // 用户可能没打开过收藏页，先以数据库为准刷新一次再随机。
+            viewModel.loadFavorites()
+            guard let fav = viewModel.favorites.randomElement() else {
+                return String(localized: "还没有收藏，先收藏几张壁纸。")
+            }
+            // 项目内既有的 Favorite → Wallpaper 转换（path 取收藏的原图 URL）。
+            return await viewModel.setAsWallpaper(Wallpaper(previewFrom: fav))
+        }
+        let switchAlbum: (String) async -> String? = { rawName in
+            let target = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !target.isEmpty else {
+                return String(localized: "请提供要切换的相册名称。")
+            }
+            viewModel.loadAlbums()
+            guard let album = viewModel.albums.first(where: {
+                $0.name.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            }) else {
+                return String(localized: "未找到对应相册，请检查相册名称。")
+            }
+            guard let item = viewModel.albumItems(albumId: album.id).randomElement() else {
+                return String(localized: "该相册里还没有壁纸。")
+            }
+            return await viewModel.setAsWallpaper(Wallpaper(previewFrom: item))
+        }
+        AppActions.install(shuffle: shuffle, randomFavorite: randomFavorite, switchAlbum: switchAlbum)
         GlobalHotkeyManager.shared.start()
     }
 }

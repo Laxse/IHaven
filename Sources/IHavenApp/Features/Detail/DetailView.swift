@@ -21,6 +21,8 @@ struct DetailView: View {
     var onCrop: () -> Void
     /// 「加入相册」入口：上抛给 `BrowseView`，由它弹相册选择器 sheet（同裁剪的处理方式）。
     var onAddToAlbum: () -> Void
+    /// 「加入下载队列」入口：上抛给 `BrowseView`，nil 时不显示该按钮。
+    var onEnqueueDownload: (() -> Void)? = nil
 
     @State private var state: DetailViewState
     @State private var inspectorVisible = true
@@ -37,7 +39,8 @@ struct DetailView: View {
          onToggleFavorite: @escaping () -> Void,
          onMessage: @escaping (String) -> Void,
          onCrop: @escaping () -> Void,
-         onAddToAlbum: @escaping () -> Void) {
+         onAddToAlbum: @escaping () -> Void,
+         onEnqueueDownload: (() -> Void)? = nil) {
         self.wallpaper = wallpaper
         self.context = context
         self.isFavorite = isFavorite
@@ -48,6 +51,7 @@ struct DetailView: View {
         self.onMessage = onMessage
         self.onCrop = onCrop
         self.onAddToAlbum = onAddToAlbum
+        self.onEnqueueDownload = onEnqueueDownload
         _state = State(initialValue: viewModel.makeDetailState(wallpaper: wallpaper))
     }
 
@@ -69,7 +73,8 @@ struct DetailView: View {
                                     onSearch: onSearch,
                                     onMessage: onMessage,
                                     onCrop: onCrop,
-                                    onAddToAlbum: onAddToAlbum)
+                                    onAddToAlbum: onAddToAlbum,
+                                    onEnqueueDownload: onEnqueueDownload)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

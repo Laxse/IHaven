@@ -2,13 +2,13 @@ import SwiftUI
 
 /// 设置面板页签（原独立「密钥」侧栏项的归宿）。
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case apiKey, appearance, content, storage, performance, schedule, shortcut, ai, about
+    case apiKey, appearance, content, storage, performance, schedule, shortcut, ai, about, backup
     var id: String { rawValue }
     var label: LocalizedStringKey {
         switch self {
         case .apiKey: "密钥"; case .appearance: "外观"; case .content: "内容"
         case .storage: "存储"; case .performance: "性能"; case .schedule: "轮换"
-        case .shortcut: "快捷键"; case .ai: "AI"; case .about: "关于"
+        case .shortcut: "快捷键"; case .ai: "AI"; case .about: "关于"; case .backup: "备份"
         }
     }
 }
@@ -147,6 +147,7 @@ struct SettingsView: View {
             // AI 页签自己按厂商从 `AIKeyStore.shared` 取 Key（每家一个文件），不在这里注入。
             case .ai: SettingsAITab()
             case .about: SettingsAboutTab(clipboard: clipboard)
+            case .backup: SettingsBackupTab()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -226,6 +227,7 @@ struct SettingsView: View {
                 Text("填充（铺满屏幕，可能裁边）").tag(WallpaperFillMode.fill.rawValue)
             }
             .pickerStyle(.segmented).labelsHidden()
+            SettingsAppearancePairSection()
             sectionTitle("语言")
             Text("切换后立即生效，无需重启。").font(IHaven.Font.system(.sm)).foregroundStyle(IHaven.Color.muted)
             Picker("", selection: $language) {

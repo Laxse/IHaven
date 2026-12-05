@@ -15,4 +15,24 @@ import Observation
 @Observable
 final class ThrottleSignal {
     var waitingSeconds = 0
+
+    /// 并发退避请求各自的截止时间：避免先醒来的请求把仍在等待的其他请求倒计时提前清零。
+    @ObservationIgnored private var deadlines: [UUID: Date] = [:]
+
+    func beginWaiting(id: UUID, seconds: Double) {
+        deadlines[id] = Date().addingTimeInterval(max(0, seconds))
+        recalculate()
+    }
+
+    func endWaiting(id: UUID) {
+        deadlines.removeValue(forKey: id)
+        recalculate()
+    }
+
+    private func recalculate() {
+        let now = Date()
+        deadlines = deadlines.filter { $0.value > now }
+        let maxRemaining = deadlines.values.map { $0.timeIntervalSince(now) }.max() ?? 0
+        waitingSeconds = maxRemaining > 0 ? Int(maxRemaining.rounded(.up)) : 0
+    }
 }

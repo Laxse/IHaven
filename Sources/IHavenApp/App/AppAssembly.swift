@@ -12,6 +12,9 @@ enum AppAssembly {
     struct Output {
         let browseViewModel: BrowseViewModel
         let library: LocalLibraryViewModel
+        let savedSearchStore: SavedSearchStore
+        let downloadQueue: DownloadQueue
+        let spanWriter: SpanWallpaperWriter
     }
 
     static func assemble(keyStore: FileKeyProvider,
@@ -56,6 +59,13 @@ enum AppAssembly {
             clipboard: clipboard,
             throttle: throttle
         )
-        return Output(browseViewModel: browseViewModel, library: libraryViewModel)
+        // 新功能的服务：保存的搜索（JSON 落盘）、下载队列（串行）、跨屏拼接写入器。
+        // 都在装配点构造一次，再往下注入，符合「入口只装配」与 ADR-004 单一实例。
+        let savedSearchStore = SavedSearchStore()
+        let downloadQueue = DownloadQueue(downloader: downloader)
+        let spanWriter = SpanWallpaperWriter()
+        return Output(browseViewModel: browseViewModel, library: libraryViewModel,
+                      savedSearchStore: savedSearchStore, downloadQueue: downloadQueue,
+                      spanWriter: spanWriter)
     }
 }

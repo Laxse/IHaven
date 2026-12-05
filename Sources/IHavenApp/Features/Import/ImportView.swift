@@ -21,6 +21,7 @@ struct ImportView: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: IHaven.Space.s5.rawValue) {
+                    ImportToolsBar(library: library, onMessage: onMessage, onDeleteRequest: onDeleteRequest)
                     ImportDropZone(
                         title: "从访达拖入你自己的图片文件",
                         onChoose: { library.chooseFiles() },

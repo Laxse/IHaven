@@ -21,4 +21,55 @@ extension BrowseViewModel {
             return error.localizedDescription
         }
     }
+
+    // MARK: - 批量（PRD F6：全部成功或全部失败并回滚）
+
+    /// 批量取消收藏：先快照，逐个删，读回校验；任一张没删掉就把快照整批写回。
+    /// 返回 true 表示整批成功，false 表示已回滚到操作前状态。
+    func batchRemoveFavorites(ids: [String]) -> Bool {
+        let snapshot = (try? database.favorites()) ?? []
+        do {
+            for id in ids { try database.removeFavorite(id: id) }
+        } catch {
+            restoreFavorites(snapshot)
+            return false
+        }
+        let remaining = Set(((try? database.favorites()) ?? []).map(\.id))
+        guard Set(ids).isDisjoint(with: remaining) else {
+            restoreFavorites(snapshot)
+            return false
+        }
+        favoriteIDs = remaining
+        return true
+    }
+
+    /// 批量从「已设置」移除：同样先快照再整批校验，失败回滚。
+    func batchRemoveApplied(ids: [String]) -> Bool {
+        let snapshot = (try? database.applied()) ?? []
+        do {
+            for id in ids { try database.removeApplied(id: id) }
+        } catch {
+            restoreApplied(snapshot)
+            return false
+        }
+        let remaining = Set(((try? database.applied()) ?? []).map(\.id))
+        guard Set(ids).isDisjoint(with: remaining) else {
+            restoreApplied(snapshot)
+            return false
+        }
+        applied = (try? database.applied()) ?? []
+        return true
+    }
+
+    private func restoreFavorites(_ snapshot: [Favorite]) {
+        let current = Set(((try? database.favorites()) ?? []).map(\.id))
+        for fav in snapshot where !current.contains(fav.id) { try? database.addFavorite(fav) }
+        favoriteIDs = Set(((try? database.favorites()) ?? []).map(\.id))
+    }
+
+    private func restoreApplied(_ snapshot: [AppliedWallpaper]) {
+        let current = Set(((try? database.applied()) ?? []).map(\.id))
+        for item in snapshot where !current.contains(item.id) { try? database.addApplied(item) }
+        applied = (try? database.applied()) ?? []
+    }
 }

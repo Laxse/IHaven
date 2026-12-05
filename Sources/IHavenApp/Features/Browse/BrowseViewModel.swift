@@ -46,16 +46,11 @@ final class BrowseViewModel {
     /// （该文件是为绕过 ADR-009 的 300 行上限而拆出的，与 `+Albums` / `+Favorites` 同理）。
     let client: WallhavenAPIProtocol
     let keyProvider: KeyProvider
-    /// `internal` 而非 `private`：`BrowseViewModel+Albums.swift` 的 extension 要用
-    /// （该文件的存在本身就是为绕过 ADR-009 的 300 行上限）。
     let database: WallpaperDatabase
-    /// `internal` 而非 `private`：`BrowseViewModel+Favorites.swift` 的 extension 要用
-    /// （该文件的存在本身就是为绕过 ADR-009 的 300 行上限）。
     let wallpaperEngine: WallpaperEngine
     let downloader: ImageDownloading
     private let savePanel: FileSavePresenting
     private let clipboard: ClipboardWriting
-    /// 限流退避广播点（由 `WallhavenClient` 写入，ViewModel 只读）。
     private let throttle: ThrottleSignal
 
     init(client: WallhavenAPIProtocol,

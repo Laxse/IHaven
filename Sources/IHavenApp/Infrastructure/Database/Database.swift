@@ -123,6 +123,13 @@ final class GRDBWallpaperDatabase: WallpaperDatabase {
                 t.add(column: "albumId", .text)
             }
         }
+        // v8：备份恢复后列表按时间倒序查询的量上升，补齐三个高频排序字段的索引。
+        // 只加索引、不动数据，老库可直接升级。
+        migrator.registerMigration("v8") { db in
+            try db.create(index: "favorite_addedAt", on: "favorite", columns: ["addedAt"])
+            try db.create(index: "applied_appliedAt", on: "applied", columns: ["appliedAt"])
+            try db.create(index: "imported_addedAt", on: "imported", columns: ["addedAt"])
+        }
         try migrator.migrate(pool)
         self.db = pool
         // 裁剪产物清理（ADR-018 清理策略）：删掉不被「已设置」记录引用的孤儿裁剪件，防止磁盘堆积。

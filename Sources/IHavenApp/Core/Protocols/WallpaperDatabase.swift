@@ -47,4 +47,14 @@ public protocol WallpaperDatabase: Sendable {
     func albumItems(albumId: String) throws -> [Favorite]
     /// 一张壁纸被哪些相册收录（用于详情页「加入相册」反查勾选态）。
     func albumIDs(forWallpaper id: String) throws -> [String]
+
+    // MARK: - 批量替换（本地备份恢复）
+
+    /// ⚠️ 破坏性导入：先清空整张表再逐条写入，**只能在用户显式确认后调用**。
+    /// 供本地备份恢复使用；每条方法各自在一个事务内完成，失败整批回滚。
+    func replaceAllFavorites(_ items: [Favorite]) throws
+    func replaceAllApplied(_ items: [AppliedWallpaper]) throws
+    func replaceAllImported(_ items: [ImportedWallpaper]) throws
+    func replaceAllAlbums(_ albums: [Album], items: [(albumId: String, item: Favorite)]) throws
+    func replaceAllSchedules(_ items: [WallpaperSchedule]) throws
 }

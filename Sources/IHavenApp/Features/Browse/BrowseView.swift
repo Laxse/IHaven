@@ -11,6 +11,12 @@ struct BrowseView: View {
     /// 本地库（导入图片 / 本地视频）。F8 与 F9 共用同一个实例：导入管线只有一份
     /// （PRD 附录 A-6b），两个页签只是按 `kind` 过滤出不同子集。
     @Bindable var library: LocalLibraryViewModel
+    /// 新功能服务（均由 AppAssembly 装配、与 ViewModel 同生命周期）。
+    var savedSearchStore: SavedSearchStore
+    var downloadQueue: DownloadQueue
+    var spanWriter: SpanWallpaperWriter
+    /// 菜单栏「查看全部收藏」跳转标记（跨 Scene 不用通知广播）。
+    var favoritesJumpToken: Int = 0
 
     @State var showFilter = false
     /// 设置页签当前停在哪一页。由本视图持有：设置是主区的一个**导航页签**（不再是 sheet），
@@ -38,12 +44,29 @@ struct BrowseView: View {
     /// 首次启动引导（PRD §七）。标记持久化：两条出口都写 `onboardingShown`，关过就不再弹。
     @AppStorage(UserPreferenceKey.onboardingShown) private var onboardingShown = false
     @State private var showOnboarding = false
+    /// 快速查看面板的原图（必为 file://）；nil 即不呈现。
+    @State private var quickLookURL: URL?
+    /// 保存的搜索管理面板 / 下载队列面板。
+    @State var showSavedSearches = false
+    @State var showDownloads = false
 
     var body: some View {
+        withIntegrationSheets(coreBody)
+            .onChange(of: favoritesJumpToken) { _, token in reactToFavoritesJump(token) }
+    }
+
+    /// 主体（拆出为集成接线腾行数）。
+    @ViewBuilder
+    private var coreBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             toolbar
             HStack(spacing: 0) {
-                if showSidebar { BrowseSidebar(nav: nav, onSelect: select) }
+                if showSidebar {
+                    BrowseSidebar(nav: nav, onSelect: select,
+                                  savedSearches: savedSearchStore.searches,
+                                  onSavedSearch: { applySavedSearch($0) },
+                                  onManageSavedSearches: { showSavedSearches = true })
+                }
                 mainArea
             }
             // HStack 占满宽度并左对齐，避免主区内容超出窗口宽时整体居中溢出把 sidebar 挤到左缘外被裁剪。
@@ -102,6 +125,18 @@ struct BrowseView: View {
             )
             .appLocale()
         }
+        // 快速查看：URL 不遵循 Identifiable，包一层 QuickLookItem 才能走 .sheet(item:)。
+        .sheet(item: Binding(
+            get: { quickLookURL.map { QuickLookItem(url: $0) } },
+            set: { quickLookURL = $0?.url }
+        )) { item in
+            QuickLookPanel(url: item.url, onClose: { quickLookURL = nil })
+                .appLocale()
+        }
+        .browseKeyboardSupport(quickLookURL: $quickLookURL,
+                               previewURL: viewModel.wallpapers.first?.path,
+                               onSelect: select,
+                               onQuickLookUnavailable: { showToast("原图尚未缓存，先打开详情或设为壁纸后再快速查看") })
     }
 
     // MARK: - 工具栏（52px，chrome 底 + 1px hairline）
@@ -111,20 +146,15 @@ struct BrowseView: View {
             BrowseIconButton(systemName: "sidebar.left") { withAnimation { showSidebar.toggle() } }
                 .padding(.leading, 12)
             // 回车提交是一次**新搜索**：page 必须回 1。留着旧页码会以「第 N 页」去查新关键词。
-            browseSearchField(text: $viewModel.query.q) {
-                viewModel.query.page = 1
-                Task { await reloadForNav() }
-            }
-                .padding(.leading, 16)   // 线稿基准：搜索框左缘 x=56
+            browseSearchField(text: $viewModel.query.q) { viewModel.query.page = 1; Task { await reloadForNav() } }
+                .padding(.leading, 16)
             Spacer(minLength: 0)
             browseFilterChips(query: viewModel.query) { clearFilters() }
-            // [!] 这里原先还有「收藏（星）」和「设置（齿轮）」两个图标按钮，2026-10-20 去掉：
-            // ① 收藏按钮做的是 `select(.favorites)` —— 只是跳侧栏已有的「收藏」页签，
-            //    而那个星标在瀑布流卡片和详情页上是「收藏这张图」，同一个图标两种语义，
-            //    放在工具栏最右极易被当成后者（用户实测：点了发现界面跳走了，图没收藏）。
-            //    收藏这张图的入口在卡片 hover 与详情页页头条，都在壁纸的语境里，不混淆。
-            // ② 设置按钮与侧栏最底「设置」页签完全重复，留着只是多一个入口要维护。
-            // 两个入口都还在，只是收敛到侧栏一处。
+            // 收藏 / 设置已收敛到侧栏；下载队列仅在有任务时出现（避免空功能占位）。
+            if !downloadQueue.tasks.isEmpty {
+                BrowseIconButton(systemName: "tray.and.arrow.down", help: "下载队列",
+                                 action: { showDownloads = true }).padding(.leading, 8)
+            }
             browseFilterButton(isPresented: $showFilter, viewModel: viewModel,
                                onOpenContentSettings: { openSettings(.content) })
                 .padding(.leading, 20)
@@ -147,7 +177,7 @@ struct BrowseView: View {
     private var mainArea: some View {
         VStack(spacing: 0) {
             switch nav {
-            case .favorites: favoritesContent
+            case .favorites: favoritesContentV2
             case .wallpaperSet:
                 AppliedWallpapersView(viewModel: viewModel,
                                       onDiscover: { select(.discover) },
@@ -167,7 +197,8 @@ struct BrowseView: View {
                            },
                            onMessage: { showToast($0) })
             case .live:
-                DynamicWallpaperView(library: library, onMessage: { showToast($0) }, onDeleteRequest: { pendingDelete = $0 })
+                DynamicWallpaperView(library: library, onMessage: { showToast($0) },
+                                     onDeleteRequest: { pendingDelete = $0 }, spanWriter: spanWriter)
             case .import:
                 ImportView(library: library, onMessage: { showToast($0) },
                            onDeleteRequest: { pendingDelete = $0 },
@@ -236,7 +267,8 @@ struct BrowseView: View {
                           onToggleFavorite: { viewModel.toggleFavorite(wallpaper) },
                           onMessage: { showToast($0) },
                           onCrop: { cropWallpaper(wallpaper) },
-                          onAddToAlbum: { albumTarget = wallpaper })
+                          onAddToAlbum: { albumTarget = wallpaper },
+                          onEnqueueDownload: { enqueueDownload(wallpaper) })
             .id(wallpaper.id)
     }
 

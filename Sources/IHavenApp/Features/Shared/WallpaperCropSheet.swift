@@ -22,6 +22,8 @@ struct WallpaperCropSheet: View {
     @State private var rect = WallpaperCropRect.full
     @State private var isLoading = true
     @State private var isSaving = false
+    @State private var isAnalyzing = false
+    @State private var effect = WallpaperEffect.none
     /// 运行期错误文案（写盘失败等）。**留在 sheet 内联显示**，不崩、不弹系统框。
     @State private var errorText: String?
     /// 手势基准：一次拖拽内始终以「按下那一刻的 rect」为基准做增量，否则会把每帧的
@@ -130,7 +132,22 @@ struct WallpaperCropSheet: View {
     // MARK: - 底栏
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: IHaven.Space.s2.rawValue) {
+        VStack(alignment: .leading, spacing: IHaven.Space.s3.rawValue) {
+            HStack(spacing: IHaven.Space.s4.rawValue) {
+                Toggle("顶部菜单栏暗角", isOn: $effect.menuBarScrim)
+                    .toggleStyle(.checkbox)
+                    .font(IHaven.Font.system(.xs))
+                    .foregroundStyle(IHaven.Color.fg2)
+                HStack(spacing: 6) {
+                    Text("压暗").font(IHaven.Font.system(.xs)).foregroundStyle(IHaven.Color.meta)
+                    Slider(value: $effect.dimAmount, in: 0...0.6).frame(width: 90)
+                }
+                HStack(spacing: 6) {
+                    Text("柔焦").font(IHaven.Font.system(.xs)).foregroundStyle(IHaven.Color.meta)
+                    Slider(value: $effect.blurRadius, in: 0...24).frame(width: 90)
+                }
+                Spacer()
+            }
             if let errorText {
                 Text(verbatim: errorText)
                     .font(IHaven.Font.system(.xs))
@@ -141,6 +158,8 @@ struct WallpaperCropSheet: View {
                     .font(.system(size: IHaven.Font.Size.xs.rawValue, design: .monospaced))
                     .foregroundStyle(IHaven.Color.meta)
                 Spacer()
+                CropSheetButton(label: isAnalyzing ? LocalizedStringKey("识别中…") : LocalizedStringKey("智能居中"),
+                                isEnabled: image != nil && !isAnalyzing && !isSaving) { smartCenter() }
                 CropSheetButton(label: "重置", isEnabled: image != nil) { reset() }
                 CropSheetButton(label: "取消") { onCancel() }
                 CropSheetButton(label: isSaving
@@ -160,7 +179,6 @@ struct WallpaperCropSheet: View {
 
     private func load() {
         guard image == nil else { return }
-        // 大图解码几百 ms，同步解即可（放在 .task 里，不卡首帧）。
         do {
             let loaded = try WallpaperCropWriter.loadOriented(sourceURL)
             image = loaded
@@ -171,9 +189,20 @@ struct WallpaperCropSheet: View {
         isLoading = false
     }
 
+    private func smartCenter() {
+        guard image != nil, !isAnalyzing else { return }
+        isAnalyzing = true
+        Task {
+            let suggested = await VisionWallpaperAnalyzer.suggestCropRect(for: sourceURL, aspect: aspect)
+            withAnimation(IHaven.Motion.base) { rect = suggested }
+            isAnalyzing = false
+        }
+    }
+
     private func reset() {
         guard let image else { return }
         rect = .centered(in: CGSize(width: image.width, height: image.height), aspect: aspect)
+        effect = .none
         dragBase = nil
     }
 
@@ -181,14 +210,21 @@ struct WallpaperCropSheet: View {
         guard image != nil, !isSaving else { return }
         isSaving = true
         errorText = nil
-        do {
-            let url = try WallpaperCropWriter.write(source: sourceURL, rect: rect,
-                                                    to: AppPaths.sub("Crops"))
-            onApply(url, cropPixelSize)
-        } catch {
-            // 失败就留在 sheet 里给一行红字，让用户改选框重试；不崩、不静默。
-            errorText = error.localizedDescription
-            isSaving = false
+        let currentRect = rect
+        let currentEffect = effect
+        let size = cropPixelSize
+        Task {
+            do {
+                let cropped = try WallpaperCropWriter.write(source: sourceURL, rect: currentRect,
+                                                            to: AppPaths.sub("Crops"))
+                let finalURL = currentEffect.isIdentity
+                    ? cropped
+                    : try await WallpaperEffectProcessor.process(source: cropped, effect: currentEffect)
+                onApply(finalURL, size)
+            } catch {
+                errorText = error.localizedDescription
+                isSaving = false
+            }
         }
     }
 }

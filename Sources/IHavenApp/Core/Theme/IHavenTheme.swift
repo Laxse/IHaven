@@ -51,6 +51,14 @@ enum IHaven {
         static let warn          = SwiftUI.Color(nsColor: IHavenDynamic("#D9A441", "#9A6B12"))
         static let danger        = SwiftUI.Color(nsColor: IHavenDynamic("#D8574B", "#B3382C"))
         static let focus         = SwiftUI.Color(nsColor: IHavenDynamic("#7FB8E8", "#1B6FC4"))
+        // 图上前景 / scrim：暗色沿用「黑遮罩 + 白字」，亮色翻成「浅遮罩 + 深字」，
+        // 两种主题都保证叠加在任意壁纸上的元信息可读（不再在 Feature 层写死 .black/.white）。
+        static let scrimSoft     = SwiftUI.Color(nsColor: IHavenDynamic("#0000008C", "#FFFFFFD9"))
+        static let scrimStrong   = SwiftUI.Color(nsColor: IHavenDynamic("#000000C7", "#FFFFFFF2"))
+        static let onImage       = SwiftUI.Color(nsColor: IHavenDynamic("#FFFFFF", "#12151A"))
+        static let onImageMuted  = SwiftUI.Color(nsColor: IHavenDynamic("#FFFFFFB8", "#414852CC"))
+        /// 骨架微光：暗色为透明白，亮色为透明黑（浅底上白光不可见）。
+        static let skeletonSheen = SwiftUI.Color(nsColor: IHavenBorder(0.12, 0.07))
         // semantic 别名（A2 layer）
         static let bg            = surfaceBase
         static let bgChrome      = surfaceSunken

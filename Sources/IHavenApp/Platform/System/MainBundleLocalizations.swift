@@ -19,7 +19,7 @@ import Foundation
 /// `localizedString(forKey:)` 每次都落盘查，补完后立刻能取到英文 —— 缓存不影响本方案。
 enum MainBundleLocalizations {
     /// 与 `Sources/IHavenApp/Resources` 下的目录名一一对应；增删语言时两处一起改。
-    private static let folders = ["zh-Hans.lproj", "en.lproj"]
+    private static let folders = ["zh-Hans.lproj", "zh-Hant.lproj", "en.lproj"]
 
     static func materializeIfNeeded() {
         // ⚠️ 顺序不能反：打包态必须在碰 `Bundle.module` **之前**就返回。

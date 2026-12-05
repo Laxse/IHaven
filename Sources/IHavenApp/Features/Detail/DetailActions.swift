@@ -16,10 +16,14 @@ struct DetailActions: View {
     var onCrop: () -> Void
     /// 「加入相册」入口。同理，sheet 挂在 `BrowseView`，这里只抛信号。
     var onAddToAlbum: () -> Void
+    /// 「加入下载队列」入口。默认 nil 时不显示，由主进程决定是否接线。
+    /// 与「下载原图」并存而非替代：后者保留保存面板语义，前者直接落盘到应用内下载目录。
+    var onEnqueueDownload: (() -> Void)?
     @State private var hoverPrimary = false
     @State private var hoverSecondary = false
     @State private var hoverTertiary = false
     @State private var hoverAlbum = false
+    @State private var hoverQueue = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: IHaven.Space.s4.rawValue) {
@@ -64,6 +68,28 @@ struct DetailActions: View {
             .buttonStyle(.plain)
             .disabled(state.isBusy)
             .onHover { hoverSecondary = $0 }
+
+            // 「加入下载队列」：不弹保存面板，交给队列串行落盘到应用内 Downloads。
+            // 与 `inFlight` 无关，所以不随 state.isBusy 禁用。
+            if let onEnqueueDownload {
+                Button(action: onEnqueueDownload) {
+                    HStack(spacing: IHaven.Space.s3.rawValue) {
+                        Image(systemName: "tray.and.arrow.down").font(.system(size: IHaven.Icon.sm))
+                        Text("加入下载队列")
+                    }
+                    .font(IHaven.Font.system(.md))
+                    .foregroundStyle(IHaven.Color.fg)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 28)
+                    .background(hoverQueue ? IHaven.Color.void : IHaven.Color.surface,
+                                in: RoundedRectangle(cornerRadius: IHaven.Radius.sm.rawValue, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: IHaven.Radius.sm.rawValue, style: .continuous)
+                        .stroke(IHaven.Color.border, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hoverQueue = $0 }
+            }
 
             // 「裁剪…」：竖图设壁纸会左右黑边时，先框出与屏幕同比例的一块再设（ADR-018）。
             // 样式照「下载原图」（surface 底 + border 描边 + 高 28），主按钮仍保持第一位。

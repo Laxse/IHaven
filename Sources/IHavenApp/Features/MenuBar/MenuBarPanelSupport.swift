@@ -222,3 +222,42 @@ struct PanelFavoriteTile: View {
         .animation(IHaven.Motion.fast, value: hover)
     }
 }
+
+// MARK: - 收藏区块
+
+/// 收藏区块：标题 + 最多 4 格 + 可选「查看全部」入口。
+/// `onShowAll` 为 nil 时不显示入口 —— 主进程未接线前保持面板现状，避免出现点不动的按钮。
+@MainActor
+struct PanelFavoritesSection: View {
+    let favorites: [Favorite]
+    let tileSize: CGFloat
+    var onShowAll: (() -> Void)?
+    var onTap: (Favorite) -> Void
+
+    var body: some View {
+        if !favorites.isEmpty {
+            VStack(alignment: .leading, spacing: IHaven.Space.s4.rawValue) {
+                Text("收藏")
+                    .font(IHaven.Font.system(.xs, IHaven.Font.weightEmphasize))
+                    .foregroundStyle(IHaven.Color.meta)
+                HStack(spacing: IHaven.Space.s4.rawValue) {
+                    ForEach(favorites) { fav in
+                        PanelFavoriteTile(favorite: fav, size: tileSize) { onTap(fav) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                if let onShowAll {
+                    Button(action: onShowAll) {
+                        Text("查看全部")
+                            .font(IHaven.Font.system(.xs))
+                            .foregroundStyle(IHaven.Color.accentHover)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("查看全部收藏")
+                }
+            }
+            .padding(.horizontal, IHaven.Space.s5.rawValue)
+            .padding(.bottom, IHaven.Space.s5.rawValue)
+        }
+    }
+}

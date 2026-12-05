@@ -14,6 +14,12 @@ struct DetailInspector: View {
     var onCrop: () -> Void
     /// 「加入相册」入口，透传给 `DetailActions`（sheet 挂在 `BrowseView` 上）。
     var onAddToAlbum: () -> Void
+    /// 「加入下载队列」入口，透传给 `DetailActions`；nil 时不显示该按钮。
+    var onEnqueueDownload: (() -> Void)? = nil
+    /// 标签 >8 个折叠为「+N」（DESIGN §6.5 详情 Edge 态）。展开态由本视图持有，
+    /// 不影响每个标签 chip 原有的 `+tag` 搜索语义。
+    @State private var tagsExpanded = false
+    private static let tagFoldLimit = 8
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +30,10 @@ struct DetailInspector: View {
                     detailColorStrip(colors: source.colors)
                     // 404（壁纸已下架）才隐藏操作区：其余失败都是瞬时的，两个动作走的是列表项
                     // `wallpaper.path`、不依赖详情请求，禁掉它们是纯自伤。
-                    if !isGone { DetailActions(state: state, onMessage: onMessage, onCrop: onCrop, onAddToAlbum: onAddToAlbum) }
+                    if !isGone {
+                        DetailActions(state: state, onMessage: onMessage, onCrop: onCrop,
+                                      onAddToAlbum: onAddToAlbum, onEnqueueDownload: onEnqueueDownload)
+                    }
                     propertiesSection
                     tagsSection
                 }
@@ -104,6 +113,20 @@ struct DetailInspector: View {
         }
     }
 
+    /// 属性行：key 用 `muted`（比全局 `detailPropertyRow` 的 `fg2` 离背景更远、对比更高），
+    /// value 一律 `fg`（时间行原本的 `muted` 已提亮）。字号沿用 11/12pt 的既定密度。
+    private func inspectorPropertyRow<Value: View>(_ label: LocalizedStringKey,
+                                                  @ViewBuilder value: () -> Value) -> some View {
+        HStack(spacing: 0) {
+            Text(label)
+                .font(IHaven.Font.system(.xs))
+                .foregroundStyle(IHaven.Color.muted)
+                .frame(width: 72, alignment: .leading)
+            value().frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 28)
+    }
+
     private var propertiesSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             detailSectionHeader("属性") { EmptyView() }
@@ -122,7 +145,7 @@ struct DetailInspector: View {
     /// 对一张自己的图显示 NSFW 是纯粹的假信息（用户实测截图，2026-10-20）。
     @ViewBuilder
     private func localProperties(_ file: LocalFile) -> some View {
-        detailPropertyRow("文件") {
+        inspectorPropertyRow("文件") {
             Text(file.name)
                 .font(.system(size: IHaven.Font.Size.sm.rawValue, design: .monospaced))
                 .foregroundStyle(IHaven.Color.fg)
@@ -130,28 +153,28 @@ struct DetailInspector: View {
                 .truncationMode(.middle)
                 .help(file.name)
         }
-        detailPropertyRow("大小") { detailMonoText(detailByteString(file.size)) }
-        detailPropertyRow("时间") {
+        inspectorPropertyRow("大小") { detailMonoText(detailByteString(file.size)) }
+        inspectorPropertyRow("时间") {
             Text(detailFileDateText(file.date))
                 .font(.system(size: IHaven.Font.Size.sm.rawValue, design: .monospaced))
-                .foregroundStyle(IHaven.Color.muted)
+                .foregroundStyle(IHaven.Color.fg)
         }
     }
 
     @ViewBuilder
     private var remoteProperties: some View {
-        detailPropertyRow("分类") { DetailAccentChip(title: detailCategoryLabel(source.category)) }
-        detailPropertyRow("纯度") { DetailPurityChip(purity: source.purity) }
-        detailPropertyRow("大小") { detailMonoText(detailByteString(source.fileSize)) }
-        detailPropertyRow("浏览") { detailMonoText(detailCountString(source.views)) }
-        detailPropertyRow("收藏") { detailMonoText(detailCountString(source.favorites)) }
+        inspectorPropertyRow("分类") { DetailAccentChip(title: detailCategoryLabel(source.category)) }
+        inspectorPropertyRow("纯度") { DetailPurityChip(purity: source.purity) }
+        inspectorPropertyRow("大小") { detailMonoText(detailByteString(source.fileSize)) }
+        inspectorPropertyRow("浏览") { detailMonoText(detailCountString(source.views)) }
+        inspectorPropertyRow("收藏") { detailMonoText(detailCountString(source.favorites)) }
         if let uploader = detail?.uploader {
-            detailPropertyRow("上传者") { uploaderValue(uploader) }
+            inspectorPropertyRow("上传者") { uploaderValue(uploader) }
         }
-        detailPropertyRow("时间") {
+        inspectorPropertyRow("时间") {
             Text(detailDateText(source.createdAt))
                 .font(.system(size: IHaven.Font.Size.sm.rawValue, design: .monospaced))
-                .foregroundStyle(IHaven.Color.muted)
+                .foregroundStyle(IHaven.Color.fg)
         }
     }
 
@@ -169,6 +192,7 @@ struct DetailInspector: View {
     }
 
     /// TAGS：无标签时整块不渲染（含「更多类似」，没有标签就无从找相似）。
+    /// 超过 8 个折叠为「+N」，点击展开；展开后给「收起」入口。
     @ViewBuilder
     private var tagsSection: some View {
         if let detail, !detail.tags.isEmpty {
@@ -181,11 +205,31 @@ struct DetailInspector: View {
                     .buttonStyle(.plain)
                 }
                 ChipFlowLayout(spacing: IHaven.Space.s3.rawValue) {
-                    ForEach(detail.tags, id: \.id) { tag in
+                    ForEach(visibleTags(detail), id: \.id) { tag in
                         DetailTagChip(name: tag.name) { onSearch("+\(tag.name)") }
+                    }
+                    if detail.tags.count > Self.tagFoldLimit {
+                        DetailTagChip(name: foldLabel(detail)) { tagsExpanded.toggle() }
+                            .accessibilityLabel(foldAccessibilityLabel(detail))
                     }
                 }
             }
         }
+    }
+
+    /// 折叠只给前 8 个、展开给全部；每个 chip 的 `onSearch("+name")` 原样保留。
+    private func visibleTags(_ detail: WallpaperDetail) -> [WallpaperDetail.Tag] {
+        tagsExpanded ? detail.tags : Array(detail.tags.prefix(Self.tagFoldLimit))
+    }
+
+    /// 折叠态「+N」= 被隐藏的标签数；展开态换成「收起」。沿用 `DetailTagChip` 样式。
+    private func foldLabel(_ detail: WallpaperDetail) -> String {
+        tagsExpanded ? "收起" : "+\(detail.tags.count - Self.tagFoldLimit)"
+    }
+
+    /// 折叠按钮的 VoiceOver 文案比字面「+N」更明确。
+    private func foldAccessibilityLabel(_ detail: WallpaperDetail) -> String {
+        tagsExpanded ? "收起标签"
+                     : "展开另外 \(detail.tags.count - Self.tagFoldLimit) 个标签"
     }
 }

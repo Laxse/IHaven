@@ -1,7 +1,7 @@
 import Foundation
 
 /// 搜索查询（用户在筛选面板配置的所有维度）。
-public struct BrowseQuery: Sendable, Equatable {
+public struct BrowseQuery: Sendable, Equatable, Codable {
     public var q: String = ""
     public var purity = PurityFilter.browseDefault
     public var categories: CategoryFilter = .default
@@ -26,7 +26,7 @@ public struct BrowseQuery: Sendable, Equatable {
 }
 
 /// 纯度筛选（三位 purity 串：bit0=sfw, bit1=sketchy, bit2=nsfw）。
-public struct PurityFilter: Sendable, Hashable {
+public struct PurityFilter: Sendable, Hashable, Codable {
     public var sfw: Bool
     public var sketchy: Bool
     public var nsfw: Bool
@@ -47,7 +47,7 @@ public struct PurityFilter: Sendable, Hashable {
     public static let browseDefault = PurityFilter(sfw: true, sketchy: true, nsfw: false)
 }
 
-public enum CategoryFilter: String, Sendable, CaseIterable {
+public enum CategoryFilter: String, Codable, Sendable, CaseIterable {
     case all = "111"
     case general = "100"
     case anime = "010"
@@ -56,20 +56,20 @@ public enum CategoryFilter: String, Sendable, CaseIterable {
     public static let `default` = CategoryFilter.all
 }
 
-public enum Sorting: String, Sendable, CaseIterable {
+public enum Sorting: String, Codable, Sendable, CaseIterable {
     case dateAdded = "date_added"
     case relevance, random, views, favorites, toplist, toplistRandom = "toplist_random"
 }
 
-public enum Order: String, Sendable { case desc, asc }
+public enum Order: String, Codable, Sendable { case desc, asc }
 
-public enum TopRange: String, Sendable, CaseIterable {
+public enum TopRange: String, Codable, Sendable, CaseIterable {
     case day = "1d", threeDays = "3d", week = "1w"
     case month = "1M", threeMonths = "3M", sixMonths = "6M", year = "1y"
 }
 
 /// 比例：封闭枚举（Trap 13 —— 非法值不得在客户端构造，必须构造前抛出）。
-public enum Ratio: String, Sendable, CaseIterable {
+public enum Ratio: String, Codable, Sendable, CaseIterable {
     case unspecified = ""
     case r9x16 = "9x16", r10x16 = "10x16", r9x18 = "9x18"
     case r1x1 = "1x1", r3x2 = "3x2", r4x3 = "4x3", r5x4 = "5x4"
@@ -78,7 +78,7 @@ public enum Ratio: String, Sendable, CaseIterable {
 }
 
 /// 分辨率：封闭枚举（Trap 13）。
-public enum Resolution: String, Sendable, CaseIterable {
+public enum Resolution: String, Codable, Sendable, CaseIterable {
     case unspecified = ""
     case r1280x720 = "1280x720", r1280x800 = "1280x800"
     case r1920x1080 = "1920x1080", r1920x1200 = "1920x1200"

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 
 /// 动态壁纸播放引擎（ADR-016 改版）：**帧序列轮播**。
 ///
@@ -30,13 +31,16 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
 
     private var windows: [NSWindow] = []
     private var imageViews: [NSImageView] = []
-    private var frames: [URL] = []
+    var frames: [URL] = []
     private var frameIndex = 0
     private var timer: Timer?
-    private var memorySource: DispatchSourceMemoryPressure?
+    private var preloadTask: Task<Void, Never>?
+    private var preloadedFrame: (index: Int, image: NSImage)?
+    var memorySource: DispatchSourceMemoryPressure?
     /// 进入前的系统壁纸（按屏记），停止时恢复。
     private var savedWallpaper: [(screen: NSScreen, url: URL)] = []
-    private var observations: [NSObjectProtocol] = []
+    var observations: [NSObjectProtocol] = []
+    var workspaceObservations: [NSObjectProtocol] = []
 
     init() {
         observeSystemNotifications()
@@ -109,6 +113,9 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
         guard isPlaying, !isPaused else { return }
         timer?.invalidate()
         timer = nil
+        preloadTask?.cancel()
+        preloadTask = nil
+        preloadedFrame = nil
         isPaused = true
         notifyStateChange()
     }
@@ -122,7 +129,7 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
 
     // MARK: - 内部
 
-    private func installWindows() {
+    func installWindows() {
         for screen in NSScreen.screens {
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless,
                                   backing: .buffered, defer: false)
@@ -154,10 +161,10 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
         showFrame(at: frameIndex)
     }
 
-    private func startTimer(interval: TimeInterval) {
+    func startTimer(interval: TimeInterval) {
         timer?.invalidate()
         let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.advance() }
+            MainActor.assumeIsolated { self?.advance() }
         }
         // 加到 common modes：滚动 / 拖拽时 Timer 不被暂停，壁纸不会突然冻住。
         RunLoop.main.add(timer, forMode: .common)
@@ -172,14 +179,44 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
 
     private func showFrame(at index: Int) {
         guard frames.indices.contains(index) else { return }
-        // 逐帧从盘上读：144 帧全预载要 1GB+ 位图，绝不这么干。旧 image 在赋值时即释放。
-        let image = NSImage(contentsOf: frames[index])
+        // 单帧双缓冲：优先消费后台预解码的下一帧，避免主线程同步读盘；内存只多占 1 帧。
+        let image: NSImage?
+        if let ready = preloadedFrame, ready.index == index {
+            image = ready.image
+            preloadedFrame = nil
+        } else {
+            image = NSImage(contentsOf: frames[index])
+        }
         for view in imageViews { view.image = image }
+        preloadNext(after: index)
     }
 
-    private func teardown() {
+    private func preloadNext(after index: Int) {
+        guard frames.count > 1 else { return }
+        let nextIndex = (index + 1) % frames.count
+        let url = frames[nextIndex]
+        preloadTask?.cancel()
+        preloadTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard !Task.isCancelled, let decoded = Self.decodeFrame(at: url) else { return }
+            await MainActor.run {
+                guard let self, self.isPlaying, !self.isPaused else { return }
+                self.preloadedFrame = (nextIndex, decoded)
+            }
+        }
+    }
+
+    nonisolated private static func decodeFrame(at url: URL) -> NSImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    func teardown() {
         timer?.invalidate()
         timer = nil
+        preloadTask?.cancel()
+        preloadTask = nil
+        preloadedFrame = nil
         for window in windows { window.orderOut(nil); window.close() }
         windows.removeAll()
         imageViews.removeAll()
@@ -200,73 +237,6 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    // MARK: - 系统通知（ADR-007 Trap 6：宿主是 NSApplication 不是 NSWorkspace）
-
-    private func observeSystemNotifications() {
-        let center = NotificationCenter.default
-        observations = [
-            center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.pause() }
-            },
-            center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.resume() }
-            },
-            center.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.pause() }
-            },
-            center.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.resume() }
-            },
-            center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.rebuildForScreenChange() }
-            },
-            // 退出前必须收掉桌面层窗口，否则 AppKit 终止流程里拆窗口会 over-release（实测闪退）。
-            center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.teardownForTermination() }
-            },
-        ]
-    }
-
-    private func rebuildForScreenChange() {
-        guard isPlaying else { return }
-        let wasPaused = isPaused
-        teardown()
-        installWindows()
-        if !wasPaused {
-            startTimer(interval: Self.frameInterval(seconds: playing?.duration ?? 12, count: frames.count))
-        }
-    }
-
-    private func teardownForTermination() {
-        timer?.invalidate()
-        timer = nil
-        for window in windows { window.orderOut(nil); window.close() }
-        windows.removeAll()
-        imageViews.removeAll()
-    }
-
-    // MARK: - 内存压力
-
-    private func observeMemoryPressure() {
-        memorySource?.cancel()
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-        source.setEventHandler { [weak self] in
-            let critical = source.data.contains(.critical)
-            Task { @MainActor in
-                guard let self else { return }
-                self.pause()
-                self.onMemoryPressure?(critical)
-            }
-        }
-        source.resume()
-        memorySource = source
-    }
-
-    private func stopObservingMemoryPressure() {
-        memorySource?.cancel()
-        memorySource = nil
-    }
-
     private func notifyStateChange() {
         let handler = onStateChange
         Task { @MainActor in handler?() }
@@ -277,21 +247,4 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
         .imageScaling: NSNumber(value: NSImageScaling.scaleProportionallyUpOrDown.rawValue),
         .allowClipping: NSNumber(value: true),
     ]
-}
-
-enum DynamicWallpaperError: LocalizedError {
-    case fileMissing
-    case noScreen
-    case noFrames
-
-    var errorDescription: String? {
-        switch self {
-        case .fileMissing:
-            String(localized: "动态壁纸的帧文件已不存在，可能已被移出导入目录")
-        case .noScreen:
-            String(localized: "没有可用的屏幕来播放动态壁纸")
-        case .noFrames:
-            String(localized: "帧目录是空的，无法播放")
-        }
-    }
 }

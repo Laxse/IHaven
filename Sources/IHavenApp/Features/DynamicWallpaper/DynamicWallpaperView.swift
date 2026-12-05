@@ -11,9 +11,13 @@ struct DynamicWallpaperView: View {
     /// 删除请求**上交给主窗口统一弹确认**（见 `BrowseView.pendingDelete`）。
     /// 本视图已挂 `.sheet`（生成面板），再挂 `.alert` 会与之竞争，导致点了删除没反应。
     var onDeleteRequest: (ImportedWallpaper) -> Void
+    /// 跨屏拼接写入器由主进程在装配点构造后注入。为 nil 时不显示入口 —— 避免把
+    /// 「点了没反应」的半成品按钮暴露给用户。
+    var spanWriter: SpanWallpaperWriting?
 
     @State private var showGenerator = false
     @State private var showAIGenerator = false
+    @State private var showSpan = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -79,6 +83,13 @@ struct DynamicWallpaperView: View {
                 }
             }, onClose: { showAIGenerator = false })
         }
+        // 跨屏拼接 sheet：写入器在主进程装配，这里只透传本地图片列表与消息回调。
+        .sheet(isPresented: $showSpan) {
+            if let writer = spanWriter {
+                SpanWallpaperView(writer: writer, images: library.images,
+                                  onClose: { showSpan = false }, onApplied: onMessage)
+            }
+        }
     }
 
     // MARK: - 播放状态条
@@ -137,6 +148,19 @@ struct DynamicWallpaperView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            // 跨屏拼接（F15，实验性）：与 AI 生成并列，注入写入器后才出现。
+            if spanWriter != nil {
+                Button {
+                    showSpan = true
+                } label: {
+                    Image(systemName: "rectangle.on.rectangle")
+                    Text("跨屏拼接…")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("实验性：把一张图切到多块屏，接缝需真机验证")
+                .accessibilityLabel("跨屏拼接")
+            }
             Text("\(library.animations.count) 个")
                 .font(.system(size: IHaven.Font.Size.xs.rawValue, design: .monospaced))
                 .foregroundStyle(IHaven.Color.meta)

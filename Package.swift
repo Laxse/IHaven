@@ -25,7 +25,13 @@ let package = Package(
             // 2. 逐个声明 .lproj 而不是整个 `Resources` 目录：写 `.copy("Resources")` 时 SwiftPM 会
             //    把目录名一起保留，产物是 `…bundle/Contents/Resources/Resources/zh-Hans.lproj`，
             //    .lproj 被埋深一层，`Bundle.module` 自己都查不到（开发态补资源的来源就是它）。
-            resources: [.copy("Resources/zh-Hans.lproj"), .copy("Resources/en.lproj")]
-        )
+            resources: [.copy("Resources/zh-Hans.lproj"), .copy("Resources/zh-Hant.lproj"),
+                        .copy("Resources/en.lproj")]
+        ),
+        .testTarget(
+            name: "IHavenAppTests",
+            dependencies: ["IHavenApp"],
+            path: "Tests/IHavenAppTests"
+        ),
     ]
 )

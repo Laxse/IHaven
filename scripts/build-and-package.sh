@@ -73,9 +73,10 @@ if [ -d "$RES" ]; then
     count_keys() { grep -cE '^"' "$1" || true; }
     EN_KEYS=$(count_keys "$APP/Contents/Resources/en.lproj/Localizable.strings")
     ZH_KEYS=$(count_keys "$APP/Contents/Resources/zh-Hans.lproj/Localizable.strings")
-    echo "    keys: en=$EN_KEYS zh-Hans=$ZH_KEYS"
-    if [ "$EN_KEYS" != "$ZH_KEYS" ]; then
-        echo "error: 两份 Localizable.strings 的 key 数不一致（en=$EN_KEYS zh-Hans=$ZH_KEYS）" >&2
+    ZH_HANT_KEYS=$(count_keys "$APP/Contents/Resources/zh-Hant.lproj/Localizable.strings")
+    echo "    keys: en=$EN_KEYS zh-Hans=$ZH_KEYS zh-Hant=$ZH_HANT_KEYS"
+    if [ "$EN_KEYS" != "$ZH_KEYS" ] || [ "$EN_KEYS" != "$ZH_HANT_KEYS" ]; then
+        echo "error: Localizable.strings 的 key 数不一致（en=$EN_KEYS zh-Hans=$ZH_KEYS zh-Hant=$ZH_HANT_KEYS）" >&2
         exit 1
     fi
 fi

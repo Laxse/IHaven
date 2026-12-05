@@ -70,4 +70,45 @@ final class InMemoryWallpaperDatabase: WallpaperDatabase, @unchecked Sendable {
         lock.withLock { Array(scheduleStore.values).sorted { $0.createdAt < $1.createdAt } }
     }
     func updateSchedule(_ schedule: WallpaperSchedule) throws { lock.withLock { scheduleStore[schedule.id] = schedule } }
+
+    // MARK: - 批量替换（本地备份恢复，调用方须先取得用户显式确认）
+
+    func replaceAllFavorites(_ items: [Favorite]) throws {
+        lock.withLock {
+            store.removeAll()
+            for item in items { store[item.id] = item }
+        }
+    }
+
+    func replaceAllApplied(_ items: [AppliedWallpaper]) throws {
+        lock.withLock {
+            appliedStore.removeAll()
+            for item in items { appliedStore[item.id] = item }
+        }
+    }
+
+    func replaceAllImported(_ items: [ImportedWallpaper]) throws {
+        lock.withLock {
+            importedStore.removeAll()
+            for item in items { importedStore[item.id] = item }
+        }
+    }
+
+    func replaceAllAlbums(_ albums: [Album], items: [(albumId: String, item: Favorite)]) throws {
+        lock.withLock {
+            albumItemStore.removeAll()
+            albumStore.removeAll()
+            for album in albums { albumStore[album.id] = album }
+            for entry in items {
+                albumItemStore[entry.albumId, default: [:]][entry.item.id] = entry.item
+            }
+        }
+    }
+
+    func replaceAllSchedules(_ items: [WallpaperSchedule]) throws {
+        lock.withLock {
+            scheduleStore.removeAll()
+            for item in items { scheduleStore[item.id] = item }
+        }
+    }
 }

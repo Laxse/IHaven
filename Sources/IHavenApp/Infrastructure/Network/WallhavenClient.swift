@@ -107,9 +107,15 @@ final class WallhavenClient: WallhavenAPIProtocol, @unchecked Sendable {
             guard await limiter.consumeRetryBudget() else { return pair }
             attempt += 1
             let delay = Self.backoff(attempt: attempt, response: http)
-            await MainActor.run { throttle?.waitingSeconds = Int(delay.rounded(.up)) }
-            try await Task.sleep(for: .seconds(delay))
-            await MainActor.run { throttle?.waitingSeconds = 0 }
+            let waitID = UUID()
+            await MainActor.run { throttle?.beginWaiting(id: waitID, seconds: delay) }
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                await MainActor.run { throttle?.endWaiting(id: waitID) }
+                throw error
+            }
+            await MainActor.run { throttle?.endWaiting(id: waitID) }
         }
     }
 

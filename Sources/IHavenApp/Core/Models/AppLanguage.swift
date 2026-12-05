@@ -9,6 +9,7 @@ public enum AppLanguage: String, CaseIterable, Sendable, Identifiable {
     /// 跟随系统（不注入 locale，交给系统语言）。
     case system
     case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
     case en = "en"
 
     public var id: String { rawValue }
@@ -18,6 +19,7 @@ public enum AppLanguage: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .system: nil
         case .zhHans: Locale(identifier: "zh-Hans")
+        case .zhHant: Locale(identifier: "zh-Hant")
         case .en: Locale(identifier: "en")
         }
     }
@@ -28,6 +30,7 @@ public enum AppLanguage: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .system: "跟随系统"
         case .zhHans: "简体中文"
+        case .zhHant: "繁體中文"
         case .en: "English"
         }
     }

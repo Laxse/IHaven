@@ -29,6 +29,8 @@ struct MenuBarPanelView: View {
     let viewModel: BrowseViewModel?
     /// 本地库（导入的静态图），「换一张」的第三级候选源。
     let library: LocalLibraryViewModel?
+    /// 收藏「查看全部」：主进程传入打开主窗口收藏页签的动作；nil 时不显示入口。
+    var onShowAllFavorites: (() -> Void)?
 
     @Environment(\.openWindow) private var openWindow
     @AppStorage(UserPreferenceKey.appearance) private var appearance: String = "system"
@@ -143,27 +145,11 @@ struct MenuBarPanelView: View {
         .padding(.bottom, IHaven.Space.s5.rawValue)
     }
 
-    /// 收藏。**为空时整块不渲染**：一行「还没有收藏」要占 40pt，只为传达「没有内容」，
-    /// 面板是快捷入口，这个信息不值 40pt。
-    @ViewBuilder
+    /// 收藏视图下沉到 `PanelFavoritesSection`：空态与「查看全部」入口都在那里处理。
     private func favorites(_ vm: BrowseViewModel) -> some View {
-        if !vm.favorites.isEmpty {
-            VStack(alignment: .leading, spacing: IHaven.Space.s4.rawValue) {
-                Text("收藏")
-                    .font(IHaven.Font.system(.xs, IHaven.Font.weightEmphasize))
-                    .foregroundStyle(IHaven.Color.meta)
-                HStack(spacing: IHaven.Space.s4.rawValue) {
-                    ForEach(Array(vm.favorites.prefix(Self.favoriteLimit))) { fav in
-                        PanelFavoriteTile(favorite: fav, size: Self.favoriteTileSize) {
-                            applyFavorite(fav, vm)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(.horizontal, IHaven.Space.s5.rawValue)
-            .padding(.bottom, IHaven.Space.s5.rawValue)
-        }
+        PanelFavoritesSection(favorites: Array(vm.favorites.prefix(Self.favoriteLimit)),
+                              tileSize: Self.favoriteTileSize,
+                              onShowAll: onShowAllFavorites) { applyFavorite($0, vm) }
     }
 
     /// 底栏。层级只靠字重 + 色阶：不再用 `IHaven.Color.focus`（那是焦点环语义色，

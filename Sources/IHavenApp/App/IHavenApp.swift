@@ -18,6 +18,12 @@ struct IHavenApp: App {
     private let dynamicEngine = DynamicWallpaperEngine()
     /// 本地库 ViewModel（导入图片 + 本地视频）。BrowseView 与两个页签共用同一个实例。
     @State private var library: LocalLibraryViewModel?
+    /// 新功能服务（保存的搜索 / 下载队列 / 跨屏拼接）。与 ViewModel 同批装配、单一实例。
+    @State private var savedSearchStore: SavedSearchStore?
+    @State private var downloadQueue: DownloadQueue?
+    @State private var spanWriter: SpanWallpaperWriter?
+    /// 菜单栏「查看全部收藏」的请求标记：BrowseView 监听它切页签（跨 Scene 不用通知广播）。
+    @State private var favoritesJumpToken = 0
 
     init() {
         // 必须早于任何 `Text` 渲染：`.lproj` 得先落到 `Bundle.main`，随后 SwiftUI 查表才查得到。
@@ -34,9 +40,13 @@ struct IHavenApp: App {
         // —— 后者的 id 标识「窗口组」，每次 open 都新开一个实例（详见该常量的注释）。
         Window("IHaven", id: MenuBarPanelView.mainWindowID) {
             Group {
-                if let vm = browseViewModel, let library {
+                if let vm = browseViewModel, let library,
+                   let savedSearchStore, let downloadQueue, let spanWriter {
                     BrowseView(viewModel: vm, keyStore: keyStore, clipboard: clipboard,
-                               storage: storage, library: library)
+                               storage: storage, library: library,
+                               savedSearchStore: savedSearchStore,
+                               downloadQueue: downloadQueue, spanWriter: spanWriter,
+                               favoritesJumpToken: favoritesJumpToken)
                 } else {
                     ProgressView("初始化…").task { await bootstrap() }
                 }
@@ -55,7 +65,8 @@ struct IHavenApp: App {
         // —— 单一 @Observable，不用通知广播）。两者在 bootstrap() 前是 nil，nil 分支在面板内部。
         // ⚠️ 必须 .window 样式：PRD F3 要搜索框，.menu 样式下 TextField 落不了焦。
         MenuBarExtra("IHaven", systemImage: "photo") {
-            MenuBarPanelView(viewModel: browseViewModel, library: library)
+            MenuBarPanelView(viewModel: browseViewModel, library: library,
+                             onShowAllFavorites: { favoritesJumpToken += 1 })
         }
         .menuBarExtraStyle(.window)
 
@@ -87,6 +98,9 @@ struct IHavenApp: App {
                                                 clipboard: clipboard)
         browseViewModel = output.browseViewModel
         library = output.library
+        savedSearchStore = output.savedSearchStore
+        downloadQueue = output.downloadQueue
+        spanWriter = output.spanWriter
         GlobalHotkeys.install(viewModel: browseViewModel, library: library)   // #68 全局热键 ⌥⌘S 换一张
     }
 }

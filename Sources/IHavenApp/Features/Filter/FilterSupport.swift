@@ -31,6 +31,8 @@ struct FilterSegmented<Value: Hashable>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(option.label)
+                .accessibilityLabel(Text(option.label))
             }
         }
         .padding(1)
@@ -70,6 +72,7 @@ struct PurityTextChip: View {
         .buttonStyle(.plain)
         .opacity(isLocked ? 0.45 : 1)
         .help(chipHelp)
+        .accessibilityLabel(Text(title))
     }
 
     /// 锁定态才有提示；未锁定时给空串（空 tooltip 不显示），避免在三元里塞两个字面量。
@@ -79,6 +82,15 @@ struct PurityTextChip: View {
 }
 
 // MARK: - 比例方块
+
+/// 比例格的 VoiceOver 摘要（filter-panel.svg §4.3）：把 12 个封闭比例值收进 accessibilityLabel，
+/// 每组念「组名 + 首个比例 + 该组封闭值个数」，如「竖构图，9:16 等 3 种比例」。
+private extension RatioGroup {
+    var accessibilitySummary: String {
+        let ratios = members.map { $0.rawValue.replacingOccurrences(of: "x", with: ":") }
+        return "\(label)，\(ratios.first ?? "") 等 \(ratios.count) 种比例"
+    }
+}
 
 /// 比例方块（filter-panel.svg §4）：51×56 / r6，格内按 `drawWidth:drawHeight` 等比画描边示意矩形（≤38×26），下方 10pt 标签。
 struct RatioTile: View {
@@ -117,6 +129,7 @@ struct RatioTile: View {
         }
         .buttonStyle(.plain)
         .help(group.localizedLabel)
+        .accessibilityLabel(group.accessibilitySummary)
     }
 
     /// 把 `drawWidth:drawHeight` 等比塞进 38×26，长边贴框。
@@ -155,6 +168,7 @@ struct ExactResolutionRow: View {
         .menuStyle(.button)
         .buttonStyle(.plain)                      // plain 让标签占满提议宽度（borderlessButton 会收窄成内容宽）
         .menuIndicator(.hidden)                   // 原生指示器会额外多一个左箭头
+        .help("精确分辨率")                        // 自绘行没有系统提示，补上
     }
 
     /// 折叠态/菜单项统一文案：unspecified 显示「不限」，其余把 `1920x1080` 排成「1920 × 1080」。
@@ -234,6 +248,7 @@ struct ColorSwatchCell: View {
         }
         .buttonStyle(.plain)
         .help(cell.help)
+        .accessibilityLabel(Text(cell.help))
     }
 
     @ViewBuilder
