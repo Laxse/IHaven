@@ -41,6 +41,7 @@ enum NavItem: Hashable {
 func browseActiveFilterChips(query: BrowseQuery) -> [String] {
     var r: [String] = []
     if !query.atleast.isEmpty { r.append(browseResolutionLabel(query.atleast)) }
+    if query.resolution != .unspecified { r.append(query.resolution.rawValue) }
     // 摘要对用户展示分组名（「比例: 横构图」）而非下发值；未命中分组时回退原始值。
     // chip 文案是「固定标签 + 动态值」的拼接，用 String(localized:) 让固定部分可翻译（插值仍生效）。
     if query.ratio != .unspecified {
@@ -173,23 +174,25 @@ func browseEmptyState(title: LocalizedStringKey, body: LocalizedStringKey, actio
     .frame(maxWidth: .infinity, maxHeight: .infinity)
 }
 
-/// 首屏骨架：3:2 宽高比预留 + 微光，直接复用 `ThumbnailImage(url: nil)` 的骨架实现
-/// （CLS=0、减弱动效时静态），避免两处各写一份 shimmer。
+/// 首屏骨架：外层必须包 `ScrollView` 接住父容器高度，否则 4 行骨架超过默认窗口高时会把工具栏顶进交通灯区。
 @MainActor
 func browseSkeletonGrid() -> some View {
-    VStack(spacing: IHaven.Layout.masonryGap) {
-        ForEach(0..<4, id: \.self) { _ in
-            HStack(spacing: IHaven.Layout.masonryGap) {
-                ForEach(0..<4, id: \.self) { _ in
-                    ThumbnailImage(url: nil)
-                        .frame(maxWidth: .infinity)
-                        .aspectRatio(3.0 / 2.0, contentMode: .fill)
-                        .clipped()
+    ScrollView {
+        VStack(spacing: IHaven.Layout.masonryGap) {
+            ForEach(0..<4, id: \.self) { _ in
+                HStack(spacing: IHaven.Layout.masonryGap) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        ThumbnailImage(url: nil)
+                            .frame(maxWidth: .infinity)
+                            .aspectRatio(3.0 / 2.0, contentMode: .fit)
+                            .clipped()
+                    }
                 }
             }
         }
+        .padding(IHaven.Space.s6.rawValue)
     }
-    .padding(IHaven.Space.s6.rawValue)
+    .scrollDisabled(true)
     .accessibilityLabel("正在加载壁纸")
 }
 
