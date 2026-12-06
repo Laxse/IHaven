@@ -145,6 +145,10 @@ final class DetailViewState {
             return
         }
         do {
+            // 原地保存（选中了库文件自身路径）：无需删再拷，否则会把源原图直接删掉。
+            if isOriginal && temp.standardizedFileURL == dest.standardizedFileURL {
+                return
+            }
             // 目标已存在时 moveItem / copyItem 都会失败，先删再传（覆盖写是保存面板的默认语义）。
             try? FileManager.default.removeItem(at: dest)
             if isOriginal {

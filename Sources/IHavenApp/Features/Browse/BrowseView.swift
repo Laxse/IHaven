@@ -145,8 +145,8 @@ struct BrowseView: View {
             // 交通灯在系统保留的标题栏安全区内（实测 y10~22pt）：左侧 12pt 使开关按钮槽中心 x=26 对齐侧栏图标列。
             BrowseIconButton(systemName: "sidebar.left") { withAnimation { showSidebar.toggle() } }
                 .padding(.leading, 12)
-            // 回车提交是一次**新搜索**：page 必须回 1。留着旧页码会以「第 N 页」去查新关键词。
-            browseSearchField(text: $viewModel.query.q) { viewModel.query.page = 1; Task { await reloadForNav() } }
+            // 回车提交是一次**新搜索**：切回搜索页、关闭详情覆盖层并回到第 1 页。
+            browseSearchField(text: $viewModel.query.q) { searchFromDetail(viewModel.query.q) }
                 .padding(.leading, 16)
             Spacer(minLength: 0)
             browseFilterChips(query: viewModel.query) { clearFilters() }

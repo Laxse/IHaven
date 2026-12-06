@@ -111,4 +111,28 @@ final class InMemoryWallpaperDatabase: WallpaperDatabase, @unchecked Sendable {
             for item in items { scheduleStore[item.id] = item }
         }
     }
+
+    func replaceAll(favorites: [Favorite],
+                    applied: [AppliedWallpaper],
+                    imported: [ImportedWallpaper],
+                    albums: [Album],
+                    albumItems: [(albumId: String, item: Favorite)],
+                    schedules: [WallpaperSchedule]) throws {
+        lock.withLock {
+            store.removeAll()
+            for item in favorites { store[item.id] = item }
+            appliedStore.removeAll()
+            for item in applied { appliedStore[item.id] = item }
+            importedStore.removeAll()
+            for item in imported { importedStore[item.id] = item }
+            albumItemStore.removeAll()
+            albumStore.removeAll()
+            for album in albums { albumStore[album.id] = album }
+            for entry in albumItems {
+                albumItemStore[entry.albumId, default: [:]][entry.item.id] = entry.item
+            }
+            scheduleStore.removeAll()
+            for item in schedules { scheduleStore[item.id] = item }
+        }
+    }
 }

@@ -43,12 +43,27 @@ struct BrowseSidebar: View {
     /// 仍是 ScrollView + Button，不用 `List(selection:)` 抢键盘焦点（搜索框要能输入）。
     @ViewBuilder
     private var savedSearchesSection: some View {
-        if !savedSearches.isEmpty {
+        HStack(spacing: 4) {
             Text("已保存的搜索")
                 .font(IHaven.Font.system(.xs, IHaven.Font.weightEmphasize))
                 .foregroundStyle(IHaven.Color.meta)
-                .padding(.horizontal, IHaven.Space.s4.rawValue)
-                .padding(.top, IHaven.Space.s2.rawValue)
+            Spacer(minLength: 0)
+            if let onManageSavedSearches {
+                Button { onManageSavedSearches() } label: {
+                    Image(systemName: savedSearches.isEmpty ? "plus" : "slider.horizontal.3")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(IHaven.Color.meta)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("管理已保存的搜索")
+                .accessibilityLabel("管理已保存的搜索")
+            }
+        }
+        .padding(.horizontal, IHaven.Space.s4.rawValue)
+        .padding(.top, IHaven.Space.s2.rawValue)
+        if !savedSearches.isEmpty {
             ForEach(savedSearches.prefix(5)) { item in
                 Button { onSavedSearch?(item) } label: {
                     HStack(spacing: 6) {

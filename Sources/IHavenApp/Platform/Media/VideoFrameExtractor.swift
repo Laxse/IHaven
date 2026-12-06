@@ -56,7 +56,7 @@ struct AVFoundationFrameExtractor: VideoFrameExtracting {
                 // 前向填充：某帧解码失败（末尾尤多）时沿用上一张有效帧，保证序号连续、播放不跳空。
                 if let img = sink.image(at: idx) { lastGood = img }
                 guard let img = lastGood else { continue }
-                let url = outputDir.appendingPathComponent(String(format: "frame-%04d.jpg", idx))
+                let url = outputDir.appendingPathComponent(String(format: "frame-%04d.jpg", forward.count))
                 if writeJPEG(img, to: url) { forward.append(url) }
             }
             guard forward.count >= 2 else { throw AIVideoError.noOutput }

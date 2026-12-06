@@ -98,7 +98,16 @@ final class WallhavenClient: WallhavenAPIProtocol, @unchecked Sendable {
         var attempt = 0
         while true {
             try await limiter.acquire()
-            let pair = try await send()
+            let pair: (Data, URLResponse)
+            do {
+                pair = try await send()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch {
+                throw APIError.transport(error)
+            }
             guard let http = pair.1 as? HTTPURLResponse else { return pair }
             await limiter.sync(remaining: Self.headerInt(http, "x-ratelimit-remaining"),
                                resetEpoch: Self.headerInt(http, "x-ratelimit-reset"))

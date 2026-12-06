@@ -24,7 +24,12 @@ struct SettingsPerformanceTab: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { guardProvider.start() }
-        .onDisappear { guardProvider.stop() }
+        .onDisappear { guardProvider.stopUsageSampling() }
+        .onChange(of: pauseOnFullscreen) { _, _ in guardProvider.reevaluate() }
+        .onChange(of: pauseOnLowBattery) { _, _ in guardProvider.reevaluate() }
+        .onChange(of: pauseOnLowPower) { _, _ in guardProvider.reevaluate() }
+        .onChange(of: pauseOnThermal) { _, _ in guardProvider.reevaluate() }
+        .onChange(of: batteryThreshold) { _, _ in guardProvider.reevaluate() }
     }
 
     // MARK: - 四档开关

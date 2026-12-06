@@ -10,16 +10,26 @@ import SwiftUI
 // Swift 的 extension 不允许放存储属性。这里只放方法。
 extension BrowseViewModel {
     func reload() async {
+        reloadGeneration &+= 1
+        let gen = reloadGeneration
+        isLoadingMore = false
         loadState = .loading
         resultsIncomplete = keyProvider.currentKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let snapshot = query
         do {
-            let page = try await client.search(query)
+            let page = try await client.search(snapshot)
+            guard gen == reloadGeneration else { return }
             wallpapers = page.data
-            hasMore = !page.data.isEmpty && query.page < page.meta.lastPage
+            hasMore = !page.data.isEmpty && snapshot.page < page.meta.lastPage
             refreshFavorites()
             isOffline = false
             loadState = .loaded
+        } catch is CancellationError {
+            return
+        } catch let error as URLError where error.code == .cancelled {
+            return
         } catch {
+            guard gen == reloadGeneration else { return }
             isOffline = (error as? APIError)?.isOffline ?? false
             loadState = .failed(error.localizedDescription)
         }
@@ -38,17 +48,26 @@ extension BrowseViewModel {
         // 三道门缺一不可：已加载 / 未在途 / **确实还有下一页**。
         // `hasMore` 这道门是「结果不足一页时底部转圈不停 + 反复空请求」的根因修复。
         guard case .loaded = loadState, !isLoadingMore, hasMore else { return }
+        let gen = reloadGeneration
         isLoadingMore = true
         query.page += 1
+        let snapshot = query
         do {
-            let page = try await client.search(query)
+            let page = try await client.search(snapshot)
+            guard gen == reloadGeneration else { return }
             wallpapers.append(contentsOf: page.data)
-            hasMore = !page.data.isEmpty && query.page < page.meta.lastPage
+            hasMore = !page.data.isEmpty && snapshot.page < page.meta.lastPage
+            isLoadingMore = false
+        } catch is CancellationError {
+            if gen == reloadGeneration { query.page = max(1, query.page - 1); isLoadingMore = false }
+        } catch let error as URLError where error.code == .cancelled {
+            if gen == reloadGeneration { query.page = max(1, query.page - 1); isLoadingMore = false }
         } catch {
-            query.page -= 1
+            guard gen == reloadGeneration else { return }
+            query.page = max(1, query.page - 1)
             loadState = .failed(error.localizedDescription)
+            isLoadingMore = false
         }
-        isLoadingMore = false
     }
 
     // MARK: - 筛选变更（DESIGN §4.3：150ms debounce 再请求）

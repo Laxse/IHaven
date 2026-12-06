@@ -44,8 +44,12 @@ extension BrowseView {
 
     /// 应用一条已保存搜索：把它携带的 query 写回视图模型并回到第 1 页重查。
     func applySavedQuery(_ query: BrowseQuery) {
+        showSavedSearches = false
+        detail = nil
+        detailSource = .wallpapers
         viewModel.query = query
         viewModel.query.page = 1
+        viewModel.lastFilterKey = viewModel.query.filterKey
         nav = .discover
         Task { await reloadForNav() }
     }

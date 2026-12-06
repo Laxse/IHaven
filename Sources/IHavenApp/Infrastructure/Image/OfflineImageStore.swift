@@ -22,8 +22,12 @@ import Nuke
 enum OfflineImageStore {
     /// 原图在本地的位置；找不到返回 nil。
     static func localFile(for remote: URL) -> URL? {
-        let direct = AppPaths.sub("Originals").appendingPathComponent(remote.lastPathComponent)
-        if FileManager.default.fileExists(atPath: direct.path) { return direct }
+        let name = remote.lastPathComponent
+        guard !name.isEmpty, name != "/", name != ".", name != ".." else { return nil }
+        let direct = AppPaths.sub("Originals").appendingPathComponent(name)
+        if (try? direct.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+            return direct
+        }
         if let bytes = cachedOriginalData(for: remote) {
             // 物化到 Originals：下次连第 1 级就能命中，不必每次都从缓存里翻。
             let target = direct

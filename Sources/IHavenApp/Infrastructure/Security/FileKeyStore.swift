@@ -18,7 +18,20 @@ import Foundation
 /// 且 `currentKey` 为 String（Sendable），跨隔离读取安全。
 @Observable
 final class FileKeyProvider: KeyStore, @unchecked Sendable {
-    var currentKey: String = ""
+    @ObservationIgnored private let lock = NSLock()
+    @ObservationIgnored private var _currentKey: String = ""
+
+    var currentKey: String {
+        get {
+            access(keyPath: \.currentKey)
+            return lock.withLock { _currentKey }
+        }
+        set {
+            withMutation(keyPath: \.currentKey) {
+                lock.withLock { _currentKey = newValue }
+            }
+        }
+    }
 
     private let fileURL: URL
 

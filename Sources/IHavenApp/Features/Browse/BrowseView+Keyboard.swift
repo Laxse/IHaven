@@ -40,8 +40,9 @@ private struct BrowseKeyboardCommands: View {
                 // 数字键必须显式构造 KeyEquivalent；字符串字面量会被当成修饰键描述。
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
             }
+            // 使用 macOS 标准快速查看快捷键 ⌘Y（无修饰符空格会拦截所有搜索/输入框的空格输入）。
             hiddenButton { triggerQuickLook() }
-                .keyboardShortcut(.space, modifiers: [])
+                .keyboardShortcut("y", modifiers: .command)
         }
         .frame(width: 0, height: 0)
         .opacity(0)

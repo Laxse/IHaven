@@ -49,14 +49,16 @@ final class PerformanceGuard {
 
     func attach(_ engine: DynamicWallpaperPlaying) {
         self.engine = engine
+        engine.addStateObserver { [weak self] in self?.engineStateChanged() }
+        startMonitoring()
     }
 
     // MARK: - 生命周期
 
-    func start() {
+    /// 启动全局护栏监控（全 App 生命周期运行，不随设置页关闭而停止）。
+    func startMonitoring() {
         guard observations.isEmpty else { return }
         power.start { [weak self] in Task { @MainActor in self?.evaluate() } }
-        // 前台应用切换与 Space 切换：全屏判定的两个入口。
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification,
                      NSWorkspace.activeSpaceDidChangeNotification] {
@@ -65,9 +67,23 @@ final class PerformanceGuard {
                     Task { @MainActor in self?.evaluate() }
                 })
         }
-        // 引擎状态回执：用户手动暂停 / 恢复要靠它识别（约束 2）。
-        engine?.onStateChange = { [weak self] in Task { @MainActor in self?.engineStateChanged() } }
+        evaluate()
+    }
+
+    /// 设置 · 性能页签打开时启动 1 秒占用采样（并确保全局监控已就绪）。
+    func start() {
+        startMonitoring()
         startUsageTimer()
+        evaluate()
+    }
+
+    /// 设置 · 性能页签关闭时只停 1 秒占用采样，绝不停全局自动暂停护栏。
+    func stopUsageSampling() {
+        usageTimer?.invalidate()
+        usageTimer = nil
+    }
+
+    func reevaluate() {
         evaluate()
     }
 
@@ -75,8 +91,7 @@ final class PerformanceGuard {
         observations.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observations.removeAll()
         power.stop()
-        usageTimer?.invalidate()
-        usageTimer = nil
+        stopUsageSampling()
         resumeTask?.cancel()
         resumeTask = nil
     }
@@ -90,38 +105,28 @@ final class PerformanceGuard {
         var unavailable: [PerformanceTrigger: String] = [:]
 
         // ① 前台全屏
-        if prefs.isEnabled(.fullscreen) {
-            if FullscreenDetector.frontmostAppCoversScreen() {
-                triggers.insert(.fullscreen)
-            }
-        } else {
-            unavailable[.fullscreen] = String(localized: "已在设置中关闭")
+        if prefs.isEnabled(.fullscreen), FullscreenDetector.frontmostAppCoversScreen() {
+            triggers.insert(.fullscreen)
         }
 
-        // ② 电池电量。无电池（台式机）= 永久不可用，必须说明而不是灰着。
-        if prefs.isEnabled(.lowBattery) {
-            if let percent = power.batteryPercent {
-                if percent <= prefs.batteryThreshold { triggers.insert(.lowBattery) }
-            } else {
-                unavailable[.lowBattery] = String(localized: "本机没有电池")
+        // ② 电池电量。无电池（台式机）= 永久不可用，无论开关是否开启都如实说明；
+        //    关闭中的开关绝不写进 unavailable，否则 UI 会把开关藏掉。
+        if let percent = power.batteryPercent {
+            if prefs.isEnabled(.lowBattery), percent <= prefs.batteryThreshold {
+                triggers.insert(.lowBattery)
             }
         } else {
-            unavailable[.lowBattery] = String(localized: "已在设置中关闭")
+            unavailable[.lowBattery] = String(localized: "本机没有电池")
         }
 
-        // ③ 低电量模式。台式机恒 false，同样要说明。
-        if prefs.isEnabled(.lowPowerMode) {
-            if power.isLowPowerMode { triggers.insert(.lowPowerMode) }
-            else if !ProcessInfo.processInfo.isLowPowerModeEnabled { /* 支持但未开启，无需说明 */ }
-        } else {
-            unavailable[.lowPowerMode] = String(localized: "已在设置中关闭")
+        // ③ 低电量模式。
+        if prefs.isEnabled(.lowPowerMode), power.isLowPowerMode {
+            triggers.insert(.lowPowerMode)
         }
 
         // ④ 系统过热。
-        if prefs.isEnabled(.thermal) {
-            if power.thermalState != .nominal { triggers.insert(.thermal) }
-        } else {
-            unavailable[.thermal] = String(localized: "已在设置中关闭")
+        if prefs.isEnabled(.thermal), power.thermalState != .nominal {
+            triggers.insert(.thermal)
         }
 
         snapshot.activeTriggers = triggers

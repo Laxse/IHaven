@@ -80,7 +80,10 @@ struct DetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(IHaven.Color.bg)
-        .task { await state.loadDetail(); rootFocused = true }
+        .task {
+            rootFocused = true
+            await state.loadDetail()
+        }
         // 键盘入口：视图必须可聚焦，按键才会走到 `onKeyPress`；聚焦环对整块内容区无意义，故关掉。
         .focusable()
         .focused($rootFocused)

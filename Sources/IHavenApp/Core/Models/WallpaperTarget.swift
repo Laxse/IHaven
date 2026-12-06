@@ -24,7 +24,7 @@ enum WallpaperTarget {
     /// 不再共用全局「设壁纸目标屏」。屏已拔掉时返回 nil，engine 回退主屏。
     static func resolveScreen(displayID: Int) -> NSScreen? {
         guard displayID != 0 else { return nil }
-        let wanted = CGDirectDisplayID(bitPattern: Int32(displayID))
+        let wanted = CGDirectDisplayID(truncatingIfNeeded: displayID)
         return NSScreen.screens.first { ($0.cgDirectDisplayID ?? kCGNullDirectDisplay) == wanted }
     }
 

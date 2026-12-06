@@ -30,10 +30,7 @@ struct MasonryView<Item: Identifiable, Content: View>: View {
         let width: CGFloat
         let spacing: CGFloat
         let minColumnWidth: CGFloat
-        let firstID: AnyHashable?
-        let middleID: AnyHashable?
-        let lastID: AnyHashable?
-        let aspects: [CGFloat]
+        let contentHash: Int
     }
 
     private struct Cache {
@@ -43,16 +40,20 @@ struct MasonryView<Item: Identifiable, Content: View>: View {
         let height: CGFloat
     }
 
-    /// O(1)：采样首/中/尾而非全表，足以识别翻页（数量变）、筛选（id 变）、比例口径变化。
+    private func safeAspect(_ item: Item) -> CGFloat {
+        let r = aspectRatio(item)
+        return r.isFinite && r > 0 ? r : (16.0 / 9.0)
+    }
+
+    /// 摘要所有条目 ID 与清洗后的宽高比：防止 NaN 触发无限重绘，也避免中间元素变更命中旧缓存。
     private var cacheKey: CacheKey {
-        let n = items.count
-        func sample(_ i: Int) -> CGFloat { items.indices.contains(i) ? aspectRatio(items[i]) : 0 }
-        func id(_ i: Int) -> AnyHashable? {
-            items.indices.contains(i) ? AnyHashable(items[i].id) : nil
+        var hasher = Hasher()
+        for item in items {
+            hasher.combine(item.id)
+            hasher.combine(Int((safeAspect(item) * 1000).rounded()))
         }
-        return CacheKey(count: n, width: width, spacing: spacing, minColumnWidth: minColumnWidth,
-                        firstID: id(0), middleID: id(n / 2), lastID: id(n - 1),
-                        aspects: [sample(0), sample(n / 2), sample(n - 1)])
+        return CacheKey(count: items.count, width: width, spacing: spacing,
+                        minColumnWidth: minColumnWidth, contentHash: hasher.finalize())
     }
 
     /// 列宽 + 分桶 + 最高列高（body 高度与 columnsView 共用同一来源，确保高度与渲染一致）。

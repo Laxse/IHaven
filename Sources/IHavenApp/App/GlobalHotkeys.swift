@@ -17,6 +17,7 @@ enum GlobalHotkeys {
             if let wp = viewModel.randomShuffleCandidate() {
                 return await viewModel.setAsWallpaper(wp)
             }
+            if library.images.isEmpty { library.load() }
             if let item = library.images.randomElement() {
                 return await library.setAsWallpaper(item)
             }
@@ -24,8 +25,8 @@ enum GlobalHotkeys {
         }
         GlobalHotkeyManager.shared.onShuffle = shuffle
         let randomFavorite: () async -> String? = {
-            // 用户可能没打开过收藏页，先以数据库为准刷新一次再随机。
-            viewModel.loadFavorites()
+            // 用户可能没打开过收藏页，先以数据库为准刷新一次再随机（不改 loadState）。
+            viewModel.syncFavoritesFromDatabase()
             guard let fav = viewModel.favorites.randomElement() else {
                 return String(localized: "还没有收藏，先收藏几张壁纸。")
             }

@@ -33,6 +33,9 @@ enum FullscreenDetector {
 
         for screen in NSScreen.screens {
             let target = cgRect(of: screen)
+            // 刘海屏原生全屏窗口位于刘海下方（safeAreaInsets.top ≈ 32–38pt），
+            // 与普通窗口的区别在于普通窗口底部还会被 Dock/visibleFrame 裁剪且顶部总有菜单栏。
+            let topInset = screen.safeAreaInsets.top
             let ownerPID = Int(front.processIdentifier)
             for window in list where (window[kCGWindowOwnerPID as String] as? Int) == ownerPID
                                   && (window[kCGWindowLayer as String] as? Int) == 0 {
@@ -40,8 +43,12 @@ enum FullscreenDetector {
                       let x = bounds["X"] as? Double, let y = bounds["Y"] as? Double,
                       let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double
                 else { continue }
-                if abs(x - target.minX) < tolerance, abs(y - target.minY) < tolerance,
-                   width >= target.width - tolerance, height >= target.height - tolerance {
+                let matchesFull = abs(y - target.minY) < tolerance && height >= target.height - tolerance
+                let matchesNotch = topInset > 0
+                    && abs(y - (target.minY + topInset)) < tolerance
+                    && height >= target.height - topInset - tolerance
+                if abs(x - target.minX) < tolerance, width >= target.width - tolerance,
+                   (matchesFull || matchesNotch) {
                     return true
                 }
             }

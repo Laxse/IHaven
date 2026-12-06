@@ -63,7 +63,7 @@ final class PowerStateMonitor {
     /// 必须先 `takeUnretainedValue()` 再传给 `IOPSCopyPowerSourcesList` —— 直接把 `Unmanaged`
     /// 当参数传会报「expected to be an instance of a class or class-constrained type」。
     private static func readBatteryPercent() -> Int? {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeUnretainedValue(),
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [AnyObject],
               !sources.isEmpty
         else { return nil }

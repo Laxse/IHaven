@@ -72,12 +72,11 @@ final class WallpaperScheduler {
     // MARK: - 生命周期
 
     func start() {
-        guard timer == nil else { return }
+        guard !isRunning else { return }
         suppressAppNap()
-        // 前台 / 唤醒 / 屏幕参数变化都重算：这些时刻系统的定时器语义可能已经变了。
+        // 休眠唤醒 / 亮屏时重算定时器：不监听 didActivateApplicationNotification，否则每次切应用都会重置计时器。
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification,
-                     NSWorkspace.didActivateApplicationNotification,
                      NSWorkspace.screensDidWakeNotification] {
             observations.append(workspace.addObserver(
                 forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -109,11 +108,11 @@ final class WallpaperScheduler {
         let enabled = schedules.filter(\.isEnabled)
         guard !enabled.isEmpty else { return }
 
-        // 间隔型取最短间隔；时段型每分钟查一次窗口（代价可忽略，每分钟一次 `isActive`）。
-        let intervalMinutes = enabled
-            .filter { $0.mode == .interval }
-            .map(\.intervalMinutes)
-            .min() ?? 1
+        // 有时段型规则时每分钟查一次窗口；否则取间隔型最短间隔。
+        let hasWindow = enabled.contains { $0.mode == .timeWindow }
+        let intervalMinutes = hasWindow
+            ? 1
+            : (enabled.filter { $0.mode == .interval }.map(\.intervalMinutes).min() ?? 1)
         let seconds = max(60, intervalMinutes * 60)
         nextFire = Date().addingTimeInterval(TimeInterval(seconds))
 
@@ -136,12 +135,31 @@ final class WallpaperScheduler {
         guard let schedules = try? database?.schedules() else { return }
         for var schedule in schedules where schedule.isEnabled {
             guard schedule.isActive(at: date) else { continue }
-            // 间隔型还要看距上次执行是否够一个间隔（时段型由窗口本身约束）。
-            if schedule.mode == .interval, let last = schedule.lastRunAt,
-               date.timeIntervalSince(last) < TimeInterval(schedule.intervalMinutes * 60) { continue }
+            if schedule.mode == .interval {
+                if let last = schedule.lastRunAt,
+                   date.timeIntervalSince(last) < TimeInterval(schedule.intervalMinutes * 60) { continue }
+            } else if hasRunInCurrentWindow(schedule, at: date) {
+                continue
+            }
             guard let candidate = nextCandidate(for: &schedule) else { continue }
             apply(candidate, for: &schedule, at: date)
         }
+    }
+
+    /// 时段型规则在当前活动窗口内只触发一次，避免每分钟重复换壁纸。
+    private func hasRunInCurrentWindow(_ schedule: WallpaperSchedule, at date: Date,
+                                       calendar: Calendar = .current) -> Bool {
+        guard let last = schedule.lastRunAt else { return false }
+        let curMin = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        let baseDay: Date
+        if schedule.startMinute > schedule.endMinute && curMin < schedule.startMinute {
+            baseDay = calendar.date(byAdding: .day, value: -1, to: date) ?? date
+        } else {
+            baseDay = date
+        }
+        let startOfDay = calendar.startOfDay(for: baseDay)
+        let windowStart = startOfDay.addingTimeInterval(TimeInterval(schedule.startMinute * 60))
+        return last >= windowStart
     }
 
     /// 取下一张候选；顺序模式推进游标，随机模式避开上一张。
@@ -172,7 +190,9 @@ final class WallpaperScheduler {
         guard let database else { return [] }
         switch schedule.source {
         case .imported:
-            return (try? database.imported()) ?? []
+            return ((try? database.imported()) ?? []).filter {
+                $0.kind == .image && FileManager.default.fileExists(atPath: $0.filePath)
+            }
         case .applied:
             guard let applied = try? database.applied() else { return [] }
             return applied.compactMap { record -> ImportedWallpaper? in
@@ -226,14 +246,14 @@ final class WallpaperScheduler {
     }
 
     private func apply(_ item: ImportedWallpaper, for schedule: inout WallpaperSchedule, at date: Date) {
-        schedule.lastRunAt = date
-        try? database?.updateSchedule(schedule)
         do {
             try engine?.setWallpaper(fileURL: URL(fileURLWithPath: item.filePath),
                                     for: WallpaperTarget.resolveScreen(displayID: schedule.targetDisplay),
                                     mode: WallpaperTarget.fillMode(),
                                     // ImportedWallpaper 不存主色，用中性回退。
                                     fillColor: WallpaperTarget.neutralFillColor())
+            schedule.lastRunAt = date
+            try? database?.updateSchedule(schedule)
         } catch {
             // 单张失败不该中断整轮轮换，也不该弹窗打断用户（后台任务）。
         }

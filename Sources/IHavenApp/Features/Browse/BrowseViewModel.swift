@@ -42,6 +42,8 @@ final class BrowseViewModel {
     /// 筛选防抖任务与基准键。`internal`：`+Pagination` 的 `search()` / `scheduleFilterReload()` 要读写。
     var filterReloadTask: Task<Void, Never>?
     var lastFilterKey = ""
+    /// 请求代数：防止并发 `reload()` / `nextPage()` 乱序返回时旧结果覆盖新结果。
+    var reloadGeneration = 0
     /// `internal` 而非 `private`：`BrowseViewModel+Pagination.swift` 的 extension 要用
     /// （该文件是为绕过 ADR-009 的 300 行上限而拆出的，与 `+Albums` / `+Favorites` 同理）。
     let client: WallhavenAPIProtocol
@@ -100,6 +102,7 @@ final class BrowseViewModel {
         if database.isFavorite(id: wp.id) {
             try? database.removeFavorite(id: wp.id)
             favoriteIDs.remove(wp.id)
+            favorites.removeAll { $0.id == wp.id }
         } else {
             let fav = Favorite(id: wp.id,
                               thumbnailURL: wp.aspectThumb,
@@ -107,6 +110,8 @@ final class BrowseViewModel {
                               addedAt: Date())
             try? database.addFavorite(fav)
             favoriteIDs.insert(wp.id)
+            favorites.removeAll { $0.id == wp.id }
+            favorites.insert(fav, at: 0)
         }
     }
 
@@ -114,16 +119,26 @@ final class BrowseViewModel {
         favoriteIDs = Set((try? database.favorites().map(\.id)) ?? [])
     }
 
+    /// 仅刷新内存收藏列表，不改 `loadState`（供菜单栏 / 快捷指令 / 备份恢复调用）。
+    func syncFavoritesFromDatabase() {
+        favorites = (try? database.favorites()) ?? []
+        favoriteIDs = Set(favorites.map(\.id))
+    }
+
+    /// 仅刷新内存已设置记录，不改 `loadState`（供菜单栏 / 存储清理 / 设壁纸后同步调用）。
+    func syncAppliedFromDatabase() {
+        applied = (try? database.applied()) ?? []
+    }
+
     /// 载入收藏列表（侧栏「收藏」视图用）。
     func loadFavorites() {
-        favorites = (try? database.favorites()) ?? []
-        refreshFavorites()
+        syncFavoritesFromDatabase()
         loadState = .loaded
     }
 
     /// 载入已设壁纸记录（侧栏「已设置」视图用）。
     func loadApplied() {
-        applied = (try? database.applied()) ?? []
+        syncAppliedFromDatabase()
         loadState = .loaded
     }
 
@@ -195,6 +210,7 @@ final class BrowseViewModel {
         query.q = ""
         query.purity = .browseDefault
         query.atleast = ""
+        query.resolution = .unspecified
         query.ratio = .unspecified
         query.color = ""
         query.sorting = .dateAdded
@@ -231,6 +247,7 @@ final class BrowseViewModel {
                                                   width: width,
                                                   height: height,
                                                   appliedAt: Date()))
+        syncAppliedFromDatabase()
     }
 
 

@@ -103,7 +103,11 @@ extension BrowseView {
         // 设置 / 动态壁纸 / 导入 都是本地页签，没有要重查的搜索结果。
         // [!] 设置曾落进 `default` 走了 `viewModel.reload()`：在里面保存一次 Key 就白打一次
         // wallhaven 搜索（45 次/分钟的共享配额），而用户此时根本不在看结果。
-        case .live, .import, .settings: break
+        case .live, .import: break
+        case .settings:
+            // 存储页签依赖本地导入与已设置白名单，进设置前刷新一次避免误把在用文件当孤儿。
+            library.load()
+            viewModel.syncAppliedFromDatabase()
         default: await viewModel.reload()
         }
     }

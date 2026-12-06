@@ -64,8 +64,36 @@ enum AppAssembly {
         let savedSearchStore = SavedSearchStore()
         let downloadQueue = DownloadQueue(downloader: downloader)
         let spanWriter = SpanWallpaperWriter()
+        // 共享同一数据库实例给备份服务，恢复后同步刷新内存态与轮换定时器。
+        BackupService.shared.configure(database: database) {
+            browseViewModel.syncFavoritesFromDatabase()
+            browseViewModel.syncAppliedFromDatabase()
+            browseViewModel.loadAlbums()
+            libraryViewModel.load()
+            WallpaperScheduler.shared.reschedule()
+        }
+        // 启动即载入本地导入与已设置白名单，避免存储清理 / 全局热键拿到空集。
+        libraryViewModel.load()
+        browseViewModel.syncAppliedFromDatabase()
+        // 启动即恢复自适应外观监听与同步目录监听（不再等到打开对应页面才生效）。
+        AppearanceWallpaperMonitor.shared.startFromDefaults()
+        startWatchFolderIfEnabled(library: libraryViewModel)
         return Output(browseViewModel: browseViewModel, library: libraryViewModel,
                       savedSearchStore: savedSearchStore, downloadQueue: downloadQueue,
                       spanWriter: spanWriter)
+    }
+
+    private static func startWatchFolderIfEnabled(library: LocalLibraryViewModel) {
+        guard let data = UserDefaults.standard.data(forKey: WatchFolderService.storageKey),
+              let config = try? JSONDecoder().decode(WatchFolderConfig.self, from: data),
+              config.isEnabled, !config.folderPath.isEmpty else { return }
+        let folder = URL(fileURLWithPath: config.folderPath)
+        try? WatchFolderService.shared.startWatching(folder: folder) { snapshot in
+            Task { @MainActor in
+                let existingNames = Set(library.images.map(\.fileName))
+                let newFiles = snapshot.imageFiles.filter { !existingNames.contains($0.lastPathComponent) }
+                if !newFiles.isEmpty { library.importURLs(newFiles) }
+            }
+        }
     }
 }

@@ -24,6 +24,8 @@ public protocol DynamicWallpaperPlaying: AnyObject {
     /// 播放态变化回调（播放 / 暂停 / 恢复 / 停止都由它通知）。
     /// 引擎不是 `@Observable`，SwiftUI 无法直接观察它 —— 由持有者把状态镜像到自己的可观察属性上。
     var onStateChange: (() -> Void)? { get set }
+    /// 追加播放态变化监听（多监听者共存，避免互相覆盖）。
+    func addStateObserver(_ observer: @escaping @MainActor () -> Void)
 
     /// 开始播放：先写静态层（首帧 poster，静帧兜底），再在每屏建桌面层窗口循环播放。
     func play(_ item: ImportedWallpaper) throws

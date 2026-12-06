@@ -37,8 +37,12 @@ struct CropCleaner {
     // MARK: - 私有
 
     private static func cropFileURLs() -> [URL] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: AppPaths.crops.path)) ?? []
-        return names.filter { !$0.hasPrefix(".") }.map { AppPaths.crops.appendingPathComponent($0) }
+        let keys: [URLResourceKey] = [.isRegularFileKey]
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: AppPaths.crops, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
+        ) else { return [] }
+        // 仅扫描 Crops/ 顶层普通文件，跳过 Span/ 与 Effects/ 等子目录，防止递归误删跨屏切片与滤镜产物。
+        return urls.filter { (try? $0.resourceValues(forKeys: Set(keys)).isRegularFile) == true }
     }
 
     /// 单文件实际磁盘占用（`totalFileAllocatedSize` 优先，取不到退回 `fileSize`）。

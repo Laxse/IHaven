@@ -57,4 +57,11 @@ public protocol WallpaperDatabase: Sendable {
     func replaceAllImported(_ items: [ImportedWallpaper]) throws
     func replaceAllAlbums(_ albums: [Album], items: [(albumId: String, item: Favorite)]) throws
     func replaceAllSchedules(_ items: [WallpaperSchedule]) throws
+    /// 单事务全量原子替换（本地备份恢复专用，任何一步失败整批回滚）。
+    func replaceAll(favorites: [Favorite],
+                    applied: [AppliedWallpaper],
+                    imported: [ImportedWallpaper],
+                    albums: [Album],
+                    albumItems: [(albumId: String, item: Favorite)],
+                    schedules: [WallpaperSchedule]) throws
 }

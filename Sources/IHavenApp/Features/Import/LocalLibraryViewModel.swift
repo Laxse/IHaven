@@ -66,8 +66,8 @@ final class LocalLibraryViewModel {
         self.aiVideo = aiVideo
         self.videoFrames = videoFrames
         self.aiKeys = aiKeys
-        dynamicEngine.onStateChange = { [weak self] in
-            Task { @MainActor in self?.syncDynamicState() }
+        dynamicEngine.addStateObserver { [weak self] in
+            self?.syncDynamicState()
         }
     }
 

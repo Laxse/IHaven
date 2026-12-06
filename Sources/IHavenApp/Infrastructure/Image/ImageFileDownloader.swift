@@ -20,9 +20,18 @@ struct ImageFileDownloader: ImageDownloading {
         // 走的就是这条——大图在详情页已由 Nuke 载入进 DataCache，命中后直接拿本地文件弹保存面板，不联网。
         if remote.isFileURL { return remote }
         if let cached = OfflineImageStore.localFile(for: remote) { return cached }
-        let (data, _) = try await session.data(from: remote)
+        let (data, response) = try await session.data(from: remote)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw NSError(
+                domain: "ImageFileDownloader",
+                code: http.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "下载原图失败（HTTP \(http.statusCode)）")]
+            )
+        }
         let dir = AppPaths.sub("Originals")
-        let fileName = remote.lastPathComponent.isEmpty ? UUID().uuidString : remote.lastPathComponent
+        let rawName = remote.lastPathComponent
+        let fileName = (rawName.isEmpty || rawName == "/" || rawName == "." || rawName == "..")
+            ? UUID().uuidString : rawName
         let file = dir.appendingPathComponent(fileName)
         try data.write(to: file, options: .atomic)
         return file

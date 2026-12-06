@@ -17,6 +17,8 @@ enum WatchFolderError: LocalizedError, Sendable {
 /// 通过内核 `DispatchSourceFileSystemObject`（`O_EVTONLY`）监听目录写入事件，
 /// 配合 1 秒防抖扫描，适用于绑定 iCloud Drive / Syncthing 目录实现多台 Mac 无服务器同步。
 final class WatchFolderService: FolderWatching, @unchecked Sendable {
+    static let storageKey = "ihaven.watchFolderConfig"
+    static let shared = WatchFolderService()
     static let supportedExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "webp"]
 
     private let queue = DispatchQueue(label: "com.ihaven.watch-folder", qos: .utility)
@@ -24,6 +26,8 @@ final class WatchFolderService: FolderWatching, @unchecked Sendable {
     private var source: DispatchSourceFileSystemObject?
     private var debounceWork: DispatchWorkItem?
     private var fileDescriptor: Int32 = -1
+    /// 会话代数：防止 `stopWatching()` 或切换目录后，已在队列里排队的防抖任务回调旧目录快照。
+    private var generation: UInt64 = 0
 
     deinit {
         stopWatching()
@@ -41,17 +45,19 @@ final class WatchFolderService: FolderWatching, @unchecked Sendable {
             eventMask: [.write, .rename, .delete],
             queue: queue
         )
+        lock.lock()
+        generation &+= 1
+        let activeGen = generation
+        fileDescriptor = fd
+        source = dispatchSource
+        lock.unlock()
+
         dispatchSource.setEventHandler { [weak self] in
-            self?.scheduleScan(folder: folder, onChange: onChange)
+            self?.scheduleScan(folder: folder, expectedGeneration: activeGen, onChange: onChange)
         }
         dispatchSource.setCancelHandler {
             close(fd)
         }
-
-        lock.lock()
-        fileDescriptor = fd
-        source = dispatchSource
-        lock.unlock()
 
         dispatchSource.resume()
         // 启动时先发一次全量快照，让调用方立刻同步已有图片。
@@ -61,6 +67,7 @@ final class WatchFolderService: FolderWatching, @unchecked Sendable {
 
     func stopWatching() {
         lock.lock()
+        generation &+= 1
         let currentSource = source
         let currentDebounce = debounceWork
         source = nil
@@ -91,12 +98,20 @@ final class WatchFolderService: FolderWatching, @unchecked Sendable {
     }
 
     private func scheduleScan(
-        folder: URL, onChange: @escaping @Sendable (WatchFolderSnapshot) -> Void
+        folder: URL, expectedGeneration: UInt64, onChange: @escaping @Sendable (WatchFolderSnapshot) -> Void
     ) {
         lock.lock()
+        guard source != nil, generation == expectedGeneration else {
+            lock.unlock()
+            return
+        }
         debounceWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            self.lock.lock()
+            let valid = self.source != nil && self.generation == expectedGeneration
+            self.lock.unlock()
+            guard valid else { return }
             let snapshot = self.scanOnce(folder: folder)
             onChange(snapshot)
         }

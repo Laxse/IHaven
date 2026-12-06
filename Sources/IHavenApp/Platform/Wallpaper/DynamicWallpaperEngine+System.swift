@@ -10,16 +10,19 @@ extension DynamicWallpaperEngine {
         let wsCenter = NSWorkspace.shared.notificationCenter
         workspaceObservations = [
             wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.pause() }
+                Task { @MainActor in self?.pauseForSystemEvent() }
+            },
+            wsCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.resumeFromSystemEvent() }
             },
             wsCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.resume() }
+                Task { @MainActor in self?.resumeFromSystemEvent() }
             },
             wsCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.pause() }
+                Task { @MainActor in self?.pauseForSystemEvent() }
             },
             wsCenter.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.resume() }
+                Task { @MainActor in self?.resumeFromSystemEvent() }
             },
         ]
         let center = NotificationCenter.default
@@ -32,6 +35,18 @@ extension DynamicWallpaperEngine {
                 MainActor.assumeIsolated { self?.teardown() }
             },
         ]
+    }
+
+    private func pauseForSystemEvent() {
+        guard isPlaying, !isPaused else { return }
+        pausedBySystem = true
+        pause()
+    }
+
+    private func resumeFromSystemEvent() {
+        guard isPlaying, isPaused, pausedBySystem else { return }
+        pausedBySystem = false
+        resume()
     }
 
     func rebuildForScreenChange() {

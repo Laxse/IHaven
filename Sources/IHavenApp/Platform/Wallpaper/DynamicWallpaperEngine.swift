@@ -24,10 +24,17 @@ import ImageIO
 final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
     var onMemoryPressure: ((Bool) -> Void)?
     var onStateChange: (() -> Void)?
+    private var stateObservers: [@MainActor () -> Void] = []
 
     private(set) var isPlaying = false
     private(set) var isPaused = false
     private(set) var playing: ImportedWallpaper?
+    var pausedBySystem = false
+    private var playGeneration = 0
+
+    func addStateObserver(_ observer: @escaping @MainActor () -> Void) {
+        stateObservers.append(observer)
+    }
 
     private var windows: [NSWindow] = []
     private var imageViews: [NSImageView] = []
@@ -58,17 +65,23 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
         guard !frameURLs.isEmpty else { throw DynamicWallpaperError.noFrames }
 
         teardown()
+        playGeneration &+= 1
+        let generation = playGeneration
         frames = frameURLs
         frameIndex = 0
+        pausedBySystem = false
 
-        // 静态层：首帧兜底。
+        // 静态层：首帧兜底。仅在首次进入动态壁纸时记录原始系统壁纸，切换动态壁纸时不覆盖原记录。
         let poster = URL(fileURLWithPath: item.thumbnailPath)
         if FileManager.default.fileExists(atPath: poster.path) {
-            for screen in NSScreen.screens {
-                savedWallpaper.append((screen, NSWorkspace.shared.desktopImageURL(for: screen) ?? poster))
+            if savedWallpaper.isEmpty {
+                for screen in NSScreen.screens {
+                    savedWallpaper.append((screen, NSWorkspace.shared.desktopImageURL(for: screen) ?? poster))
+                }
             }
             let options = Self.posterOptions
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.playGeneration == generation, self.isPlaying else { return }
                 for screen in NSScreen.screens {
                     try? NSWorkspace.shared.setDesktopImageURL(poster, for: screen, options: options)
                 }
@@ -78,9 +91,11 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
         // ⚠️ 见文件头约束 2：窗口创建必须延后一整轮。
         let interval = Self.frameInterval(seconds: item.duration ?? 12, count: frames.count)
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, self.playGeneration == generation, self.isPlaying else { return }
             self.installWindows()
-            self.startTimer(interval: interval)
+            if !self.isPaused {
+                self.startTimer(interval: interval)
+            }
         }
         isPlaying = true
         isPaused = false
@@ -90,6 +105,8 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
     }
 
     func stop() {
+        playGeneration &+= 1
+        pausedBySystem = false
         teardown()
         // 恢复进入前的系统壁纸；没有记录到时保持首帧不动。
         let pending = savedWallpaper
@@ -239,7 +256,11 @@ final class DynamicWallpaperEngine: DynamicWallpaperPlaying {
 
     private func notifyStateChange() {
         let handler = onStateChange
-        Task { @MainActor in handler?() }
+        let observers = stateObservers
+        Task { @MainActor in
+            handler?()
+            for observer in observers { observer() }
+        }
     }
 
     /// 见文件头约束 1：两个值都必须是显式 `NSNumber`。

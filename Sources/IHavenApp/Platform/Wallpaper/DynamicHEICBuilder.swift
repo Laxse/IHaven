@@ -85,6 +85,9 @@ enum DynamicHEICBuilder {
 /// 静态浅色 / 深色壁纸对监听器：监听系统外观切换通知并按当前模式自动铺对应壁纸。
 @MainActor
 final class AppearanceWallpaperMonitor {
+    static let storageKey = "ihaven.appearanceWallpaperPair"
+    static let shared = AppearanceWallpaperMonitor(engine: SystemWallpaperEngine())
+
     private let engine: WallpaperEngine
     private var pair = AppearanceWallpaperPair()
     private var observer: NSObjectProtocol?
@@ -93,11 +96,20 @@ final class AppearanceWallpaperMonitor {
         self.engine = engine
     }
 
-    func configure(_ newPair: AppearanceWallpaperPair) {
+    /// App 启动时从 UserDefaults 恢复监听（不强行覆盖当前桌面，仅在系统切换浅/深色时生效）。
+    func startFromDefaults() {
+        guard let data = UserDefaults.standard.data(forKey: Self.storageKey),
+              let decoded = try? JSONDecoder().decode(AppearanceWallpaperPair.self, from: data) else {
+            return
+        }
+        configure(decoded, applyImmediately: false)
+    }
+
+    func configure(_ newPair: AppearanceWallpaperPair, applyImmediately: Bool = true) {
         pair = newPair
         if pair.isEnabled && pair.isComplete {
             start()
-            applyCurrentAppearance()
+            if applyImmediately { applyCurrentAppearance() }
         } else {
             stop()
         }

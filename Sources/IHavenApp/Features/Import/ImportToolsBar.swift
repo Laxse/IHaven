@@ -5,8 +5,8 @@ import SwiftUI
 /// 1. 离线 Vision 相似图去重（内联展开结果，不挂子 sheet 以防被主窗口模态抑制）；
 /// 2. 本地文件夹监听（Watch Folder，适合绑定 iCloud Drive / Syncthing 同步目录）。
 struct ImportToolsBar: View {
-    private static let watchKey = "ihaven.watchFolderConfig"
-    private static let watcher = WatchFolderService()
+    private static let watchKey = WatchFolderService.storageKey
+    private static let watcher = WatchFolderService.shared
 
     @Bindable var library: LocalLibraryViewModel
     var onMessage: (String) -> Void
@@ -78,7 +78,13 @@ struct ImportToolsBar: View {
                 duplicatePanel
             }
         }
-        .onAppear { syncWatcherIfNeeded() }
+        .onChange(of: library.images.map(\.id)) { _, ids in
+            guard hasScannedDuplicates else { return }
+            let valid = Set(ids)
+            duplicateGroups = duplicateGroups
+                .map { $0.filter { valid.contains($0.id) } }
+                .filter { $0.count >= 2 }
+        }
     }
 
     @ViewBuilder
@@ -137,7 +143,10 @@ struct ImportToolsBar: View {
         let items = library.images
         guard items.count >= 2, !isScanningDuplicates else { return }
         isScanningDuplicates = true
-        let byURL = Dictionary(uniqueKeysWithValues: items.map { (URL(fileURLWithPath: $0.filePath), $0) })
+        let byURL = Dictionary(
+            items.map { (URL(fileURLWithPath: $0.filePath), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         let urls = items.map { URL(fileURLWithPath: $0.filePath) }
         Task {
             let urlGroups = await VisionWallpaperAnalyzer.findDuplicateGroups(in: urls)

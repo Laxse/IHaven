@@ -9,6 +9,7 @@ import Foundation
 @Observable
 final class DownloadQueue: DownloadQueueing {
     private let downloader: ImageDownloading
+    private let customDirectory: URL?
 
     /// 防止多个 `enqueue` / `retry` 同时驱动循环：其中一方在 `await` 时另一方只负责入队。
     private var isDraining = false
@@ -16,8 +17,9 @@ final class DownloadQueue: DownloadQueueing {
     private var activeTaskID: UUID?
     private var activeFetchTask: Task<URL, Error>?
 
-    init(downloader: ImageDownloading) {
+    init(downloader: ImageDownloading, downloadsDirectory: URL? = nil) {
         self.downloader = downloader
+        self.customDirectory = downloadsDirectory
     }
 
     private(set) var tasks: [DownloadTask] = []
@@ -149,7 +151,13 @@ final class DownloadQueue: DownloadQueueing {
 
     /// 队列自有落盘目录：`Application Support/IHaven/Downloads`。同名不覆盖，加 -1/-2 后缀。
     private func uniqueDestination(for rawName: String) -> URL {
-        let dir = AppPaths.sub("Downloads")
+        let dir: URL
+        if let customDirectory {
+            try? FileManager.default.createDirectory(at: customDirectory, withIntermediateDirectories: true)
+            dir = customDirectory
+        } else {
+            dir = AppPaths.sub("Downloads")
+        }
         var name = (rawName as NSString).lastPathComponent
         if name.isEmpty || name == "." || name == ".." { name = UUID().uuidString }
         let base = (name as NSString).deletingPathExtension

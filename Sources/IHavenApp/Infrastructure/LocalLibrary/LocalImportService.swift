@@ -41,6 +41,7 @@ struct LocalImportService: LocalImporting {
                     let reason = result.rejectReason ?? String(localized: "不支持的格式")
                     rejected.append((name, reason))
                     await onEvent(.rejected(fileName: name, reason: reason))
+                    await onEvent(.progress(done: index + 1, total: files.count, current: name))
                     continue
                 }
                 let item = try await importOne(file, probe: result)

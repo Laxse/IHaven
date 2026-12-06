@@ -27,15 +27,21 @@ enum BackupError: LocalizedError {
 @MainActor
 @Observable
 final class BackupService {
-    /// App 级单例。默认库与 AppAssembly 走同一路径（`AppPaths.root/ihaven.sqlite`），
-    /// 装配失败时同样降级到内存库 —— 无需改动装配点即可在设置页使用。
-    static let shared = BackupService()
+    /// App 级单例。由 `AppAssembly.assemble` 注入与主流程共享的单一 `WallpaperDatabase`
+    /// 实例，避免对同一 `ihaven.sqlite` 打开第二个 `DatabasePool`。
+    static let shared = BackupService(database: InMemoryWallpaperDatabase())
 
-    /// 默认服务持有的库。显式注入仅用于测试 / 特殊场景。
-    let database: WallpaperDatabase
+    /// 默认服务持有的库。显式注入用于装配点与测试。
+    private(set) var database: WallpaperDatabase
+    private var onDidRestore: (() -> Void)?
 
     init(database: WallpaperDatabase? = nil) {
-        self.database = database ?? ((try? GRDBWallpaperDatabase()) ?? InMemoryWallpaperDatabase())
+        self.database = database ?? InMemoryWallpaperDatabase()
+    }
+
+    func configure(database: WallpaperDatabase, onDidRestore: (() -> Void)? = nil) {
+        self.database = database
+        self.onDidRestore = onDidRestore
     }
 
     // MARK: - 编解码
@@ -83,12 +89,14 @@ final class BackupService {
         guard doc.version == BackupDocument.currentVersion else {
             throw BackupError.unsupportedVersion(doc.version)
         }
-        try db.replaceAllFavorites(doc.favorites)
-        try db.replaceAllApplied(doc.applied)
-        try db.replaceAllImported(doc.imported)
-        try db.replaceAllAlbums(doc.albums,
-                                items: doc.albumItems.map { (albumId: $0.albumId, item: $0.item) })
-        try db.replaceAllSchedules(doc.schedules)
+        try db.replaceAll(
+            favorites: doc.favorites,
+            applied: doc.applied,
+            imported: doc.imported,
+            albums: doc.albums,
+            albumItems: doc.albumItems.map { (albumId: $0.albumId, item: $0.item) },
+            schedules: doc.schedules
+        )
     }
 
     // MARK: - 本服务持有的库（设置页便利入口）
@@ -101,6 +109,7 @@ final class BackupService {
     /// 把文档恢复到本服务持有的库。调用方须先取得用户显式确认。
     func restoreCurrent(_ doc: BackupDocument) throws {
         try restore(doc, into: database)
+        onDidRestore?()
     }
 
     // MARK: - 用户选路径（AppKit 仅在 Infrastructure 使用）

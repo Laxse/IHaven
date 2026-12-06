@@ -15,7 +15,21 @@ import Security
 /// 且 `currentKey` 为存储 String（Sendable），跨隔离读取安全。
 @Observable
 final class KeychainKeyProvider: KeyStore, @unchecked Sendable {
-    var currentKey: String = ""
+    @ObservationIgnored private let lock = NSLock()
+    @ObservationIgnored private var _currentKey: String = ""
+
+    var currentKey: String {
+        get {
+            access(keyPath: \.currentKey)
+            return lock.withLock { _currentKey }
+        }
+        set {
+            withMutation(keyPath: \.currentKey) {
+                lock.withLock { _currentKey = newValue }
+            }
+        }
+    }
+
     private let service = "com.ihaven.apikey"
     private let account = "wallhaven"
 

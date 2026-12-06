@@ -58,7 +58,8 @@ final class GlobalHotkeyManager {
         syncGlobalMonitor()
 
         // 用户去系统设置授权后返回 App：重新核对一次，尽量免重启补装 global monitor。
-        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        // didBecomeActiveNotification 由 NotificationCenter.default 投递（不是 NSWorkspace）。
+        activationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.syncGlobalMonitor() }
             }
@@ -67,7 +68,7 @@ final class GlobalHotkeyManager {
     func stop() {
         removeGlobalMonitor()
         if let activationObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+            NotificationCenter.default.removeObserver(activationObserver)
             self.activationObserver = nil
         }
         isStarted = false

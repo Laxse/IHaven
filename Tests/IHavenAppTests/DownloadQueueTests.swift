@@ -41,13 +41,21 @@ private actor StubDownloader: ImageDownloading {
 
 @MainActor
 final class DownloadQueueTests: XCTestCase {
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ihaven-queue-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return dir
+    }
+
     func testFailureAndRetryWithLocalFile() async throws {
-        let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ihaven-test-\(UUID().uuidString).jpg")
+        let dir = try makeTempDir()
+        let source = dir.appendingPathComponent("ihaven-test-\(UUID().uuidString).jpg")
         try Data([0xFF, 0xD8, 0xFF, 0xD9]).write(to: source)
 
         let stub = StubDownloader(mode: .fail("network down"))
-        let queue = DownloadQueue(downloader: stub)
+        let queue = DownloadQueue(downloader: stub, downloadsDirectory: dir)
         let fileName = "unit-retry-\(UUID().uuidString).jpg"
 
         await queue.enqueue(url: URL(string: "mock://wallhaven/fail.jpg")!, fileName: fileName)
@@ -67,12 +75,12 @@ final class DownloadQueueTests: XCTestCase {
     }
 
     func testEnqueueDeduplicatesIdenticalFileNames() async throws {
-        let source = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ihaven-dedup-\(UUID().uuidString).jpg")
+        let dir = try makeTempDir()
+        let source = dir.appendingPathComponent("ihaven-dedup-\(UUID().uuidString).jpg")
         try Data([0xFF, 0xD8, 0xFF, 0xD9]).write(to: source)
 
         let stub = StubDownloader(mode: .succeed(source))
-        let queue = DownloadQueue(downloader: stub)
+        let queue = DownloadQueue(downloader: stub, downloadsDirectory: dir)
         let baseName = "unit-dedup-\(UUID().uuidString).jpg"
 
         await queue.enqueue(url: URL(string: "mock://wallhaven/a.jpg")!, fileName: baseName)
@@ -85,8 +93,9 @@ final class DownloadQueueTests: XCTestCase {
     }
 
     func testCancelPropagatesCancellationToDownloader() async throws {
+        let dir = try makeTempDir()
         let stub = StubDownloader(mode: .hangUntilCancelled)
-        let queue = DownloadQueue(downloader: stub)
+        let queue = DownloadQueue(downloader: stub, downloadsDirectory: dir)
         let fileName = "unit-cancel-\(UUID().uuidString).jpg"
 
         let enqueueTask = Task {

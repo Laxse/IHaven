@@ -9,8 +9,8 @@ import UniformTypeIdentifiers
 /// 1. 静态双图监听（系统浅色/深色切换时自动替换壁纸）；
 /// 2. 一键打包并应用系统原生动态桌面 `.heic`（零后台进程耗电）。
 struct SettingsAppearancePairSection: View {
-    private static let storageKey = "ihaven.appearanceWallpaperPair"
-    private static let monitor = AppearanceWallpaperMonitor(engine: SystemWallpaperEngine())
+    private static let storageKey = AppearanceWallpaperMonitor.storageKey
+    private static let monitor = AppearanceWallpaperMonitor.shared
 
     @State private var pair: AppearanceWallpaperPair
     @State private var isBuildingHEIC = false
@@ -77,7 +77,6 @@ struct SettingsAppearancePairSection: View {
                     .foregroundStyle(isError ? IHaven.Color.danger : IHaven.Color.success)
             }
         }
-        .onAppear { Self.monitor.configure(pair) }
     }
 
     private func fileRow(title: LocalizedStringKey, path: String, onPick: @escaping () -> Void) -> some View {

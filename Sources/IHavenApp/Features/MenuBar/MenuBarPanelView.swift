@@ -177,12 +177,9 @@ struct MenuBarPanelView: View {
     // MARK: - 行为
 
     private func refresh(_ vm: BrowseViewModel) {
-        // ⚠️ `loadFavorites()` / `loadApplied()` 内部会把 `loadState` 置为 `.loaded`。面板是另一个
-        // scene，无条件调用会把主窗口正在展示的失败态悄悄换成空态（错误文案消失）—— 主窗口在
-        // failed 时一律不刷新。根治是让这两个方法不碰 `loadState`，那属 BrowseViewModel 的边界。
-        if case .failed = vm.loadState { return }
-        vm.loadFavorites()
-        vm.loadApplied()
+        // 只同步数据库到内存，不改主窗口的 loadState（避免把主窗口的 loading / waiting 盖成 loaded）。
+        vm.syncFavoritesFromDatabase()
+        vm.syncAppliedFromDatabase()
         if let library, library.images.isEmpty { library.load() }
     }
 
@@ -251,7 +248,11 @@ struct MenuBarPanelView: View {
 
     private func applyLocal(_ item: ImportedWallpaper) {
         guard begin(), let library else { return }
-        Task { finish(await library.setAsWallpaper(item)) }
+        Task {
+            let err = await library.setAsWallpaper(item)
+            viewModel?.syncAppliedFromDatabase()
+            finish(err)
+        }
     }
 
     /// 开始一次设壁纸动作；返回 false 表示已有动作在途，调用方直接放弃（避免并发重复下载同一张图）。
